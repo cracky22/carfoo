@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     t == 2 -> CarsScreen(st)
                     t == 3 -> SettingsScreen(st)
-                    car == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Lege zuerst unter „Autos“ ein Auto an.") }
+                    car == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
                     t == 0 -> Timeline(st, car)
                     else -> StatsScreen(st, car)
                 }
@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text(car?.name ?: "Kein Auto", fontWeight = FontWeight.Bold)
-                        Text("${car?.fuel ?: ""} · ${car?.km ?: 0} km", style = MaterialTheme.typography.bodySmall)
+                        Text("${car?.fuel ?: ""} - ${car?.km ?: 0} km", style = MaterialTheme.typography.bodySmall)
                     }
                     Icon(Icons.Default.ArrowDropDown, null)
                 }
@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 100.dp)) {
-        if (list.isEmpty()) item { Text("Noch keine Einträge – tippe auf +", Modifier.padding(32.dp)) }
+        if (list.isEmpty()) item { Text("noch keine Einträge ┗( T﹏T )┛", Modifier.padding(32.dp)) }
         groups.forEach { (m, es) ->
             item(key = "m$m") {
                 val avg = es.mapNotNull { cm[it.id] }.average().takeIf { !it.isNaN() }
@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
                     Card(Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.padding(16.dp)) {
                             Text(m.uppercase(), style = MaterialTheme.typography.labelLarge)
-                            Text("${f(es.sumOf { it.total })} €" + (avg?.let { " · ${f(it)} L/100km" } ?: ""), style = MaterialTheme.typography.titleMedium)
+                            Text("${f(es.sumOf { it.total })} €" + (avg?.let { " - ${f(it)} L/100km" } ?: ""), style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
@@ -185,8 +185,8 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.weight(1f)) {
                             Text(when (e.type) { "fuel" -> car.fuel; "reading" -> "${e.km} km"; else -> e.cat }, style = MaterialTheme.typography.titleLarge)
                             val sub = when (e.type) {
-                                "fuel" -> "${e.km} km · ${f(e.liters)} L · ${f(e.total / e.liters, 3)} €/L" + (cm[e.id]?.let { " · ${f(it)} L/100km" } ?: "")
-                                "expense" -> "${e.km} km" + if (e.note.isNotBlank()) " · ${e.note}" else ""
+                                "fuel" -> "${e.km} km - ${f(e.liters)} L - ${f(e.total / e.liters, 3)} €/L" + (cm[e.id]?.let { " - ${f(it)} L/100km" } ?: "")
+                                "expense" -> "${e.km} km" + if (e.note.isNotBlank()) " - ${e.note}" else ""
                                 else -> ""
                             }
                             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity() {
 // ---------- Statistik ----------
 @Composable fun LineChart(pts: List<Pair<Long, Double>>, unit: String) {
     val view = LocalView.current
-    if (pts.size < 2) { Text("Noch zu wenig Daten (mind. 2 Einträge).", Modifier.padding(vertical = 24.dp)); return }
+    if (pts.size < 2) { Text("zu wenig Daten", Modifier.padding(vertical = 24.dp)); return }
     val prog = remember(pts) { Animatable(0f) }
     LaunchedEffect(pts) { prog.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
     var sel by remember(pts) { mutableIntStateOf(pts.lastIndex) }
@@ -218,7 +218,7 @@ class MainActivity : ComponentActivity() {
     val col = MaterialTheme.colorScheme.primary; val grid = MaterialTheme.colorScheme.outlineVariant
     fun xs(i: Int, w: Float) = 24f + i * (w - 48f) / (pts.size - 1)
     fun pick(x: Float, w: Int) = ((x - 24f) / (w - 48f) * (pts.size - 1)).roundToInt().coerceIn(0, pts.lastIndex)
-    Text("${f(pts[sel].second)} $unit · ${dt(pts[sel].first)}", style = MaterialTheme.typography.titleMedium, color = col)
+    Text("${f(pts[sel].second)} $unit - ${dt(pts[sel].first)}", style = MaterialTheme.typography.titleMedium, color = col)
     Canvas(Modifier.fillMaxWidth().height(240.dp)
         .pointerInput(pts) { detectTapGestures { o -> val q = pick(o.x, size.width); if (q != sel) { view.hap(); sel = q } } }
         .pointerInput(pts) { detectHorizontalDragGestures { c, _ -> val q = pick(c.position.x, size.width); if (q != sel) { view.hap(); sel = q } } }) {
@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity() {
     var m by remember { mutableStateOf("cons") }
     val data = when (m) { "cons" -> s.cons; "ppl" -> s.ppl; "cost" -> s.monthly; else -> s.kms }
     val (unit, title) = when (m) { "cons" -> "L/100km" to "Verbrauch"; "ppl" -> "€/L" to "Literpreis"; "cost" -> "€" to "Kosten pro Monat"; else -> "km" to "Kilometerstand" }
-    fun n(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "–"
+    fun n(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "-"
     val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
     val cards = listOf(
         Triple("Ø Verbrauch", n(s.avg, "L/100km"), "cons"),
@@ -263,8 +263,8 @@ class MainActivity : ComponentActivity() {
         Triple("Kosten gesamt", n(s.total, "€"), "cost"),
         Triple("Kosten pro km", n(s.perKm, "€"), "cost"),
         Triple("Kilometerstand", "${car.km} km", "km"),
-        Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "–", "km"),
-        Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "–") + days, "km"))
+        Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-", "km"),
+        Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days, "km"))
     LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text(title, style = MaterialTheme.typography.titleLarge); LineChart(data, unit) } }
@@ -386,7 +386,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
             Card({ edit = c }, Modifier.fillMaxWidth().animateItem()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Icon(Icons.Default.DirectionsCar, null, Modifier.size(32.dp))
-                    Column { Text(c.name, style = MaterialTheme.typography.titleLarge); Text("${c.fuel} · Tank ${f(c.tank, 0)} L · ${c.km} km") }
+                    Column { Text(c.name, style = MaterialTheme.typography.titleLarge); Text("${c.fuel} - Tank ${f(c.tank, 0)} L - ${c.km} km") }
                 }
             }
         }
