@@ -6,7 +6,9 @@ DB = os.environ.get("CARFOO_DB", os.path.join(HERE, "carfoo.db"))
 
 def conn():
     c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
-    c.executescript("")
+    c.executescript("""create table if not exists users(name text primary key,salt text,pw text);
+create table if not exists tokens(token text primary key,user text);
+create table if not exists data(user text,kind text,id text,upd int,js text,primary key(user,kind,id));""")
     return c
 
 def hp(pw, salt): return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200000).hex()
