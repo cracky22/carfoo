@@ -268,5 +268,74 @@
       A.innerHTML = h + "</main>";
       if (car) chart();
     }
+    function ef() {
+      const x = $("#et").value == "expense";
+      $("#ff").hidden = $("#et").value != "fuel";
+      $("#fx").hidden = !x;
+    }
+    const num = (v) => {
+      v = parseFloat(String(v).replace(",", "."));
+      return isNaN(v) ? null : v;
+    };
+    function addCar() {
+      if (!$("#cn").value) return;
+      const c = {
+        id: uid(),
+        name: $("#cn").value,
+        fuel: $("#cf").value,
+        tank: num($("#ct").value) || 0,
+        km: parseInt($("#ck").value) || 0,
+        upd: Date.now(),
+        del: false,
+      };
+      sel = c.id;
+      sync({ cars: [c] });
+    }
+    function addE() {
+      const car = D.cars.find((c) => c.id == sel),
+        t = $("#et").value,
+        km = parseInt($("#ek").value);
+      if (isNaN(km)) return;
+      let l = 0,
+        g = 0;
+      if (t == "fuel") {
+        const a = num($("#el").value),
+          b = num($("#eg").value),
+          p = num($("#ep").value);
+        if (a && b) {
+          l = a;
+          g = b;
+        } else if (a && p) {
+          l = a;
+          g = a * p;
+        } else if (b && p) {
+          l = b / p;
+          g = b;
+        } else return alert("Zwei Werte nötig");
+      }
+      if (t == "expense") {
+        g = num($("#eg2").value);
+        if (g == null) return;
+      }
+      const e = {
+        id: uid(),
+        carId: sel,
+        type: t,
+        date: $("#ed").value
+          ? new Date($("#ed").value + "T12:00").getTime()
+          : Date.now(),
+        km,
+        liters: l,
+        total: g,
+        cat: t == "expense" ? $("#ec").value : "",
+        note: t == "expense" ? $("#en").value : "",
+        upd: Date.now(),
+        del: false,
+      };
+      sync({
+        entries: [e],
+        cars: km > car.km ? [{ ...car, km, upd: Date.now() }] : [],
+      });
+    }
 </script>
 </html>
