@@ -72,15 +72,20 @@ class Store(ctx: Context) {
         save()
     }
 
+    /** Sync im IO-Thread; true bei Erfolg */
+    suspend fun syncNow(): Boolean = withContext(Dispatchers.IO) {
+        try { sync(); status = "Synchronisiert"; true } catch (e: Exception) { status = "Sync-Fehler: ${e.message}"; false }
+    }
+
+    fun canSync() = useBackend && token.isNotEmpty()
+
     fun trySync(sc: CoroutineScope) {
-        if (useBackend && token.isNotEmpty()) sc.launch(Dispatchers.IO) {
-            status = try { sync(); "Synchronisiert" } catch (e: Exception) { "Sync-Fehler: ${e.message}" }
-        }
+        if (canSync()) sc.launch { syncNow() }
     }
 }
 
 class S(val cons: List<Pair<Long, Double>>, val ppl: List<Pair<Long, Double>>, val monthly: List<Pair<Long, Double>>, val kms: List<Pair<Long, Double>>,
-        val avg: Double?, val total: Double, val perKm: Double?, val perDay: Double, val rem: Double?, val refuel: Double?)
+        val avg: Double?, val total: Double, val perKm: Double?, val perDay: Double, val rem: Double?, val refuel: Double?, val dist: Int)
 
 /** Verbrauch je Tankfüllung (Annahme: jedes Mal voll getankt) */
 fun consMap(es: List<Entry>): Map<String, Double> {
@@ -110,5 +115,5 @@ fun calc(car: Car, all: List<Entry>): S {
         rem = range - (maxOf(car.km, es.last().km) - last.km); refuel = rem - range * 0.15
     }
     return S(cons, fu.map { it.date to it.total / it.liters }, monthly, es.sortedBy { it.date }.map { it.date to it.km.toDouble() },
-        avg, total, if (span > 0) total / span else null, span / days, rem, refuel)
+        avg, total, if (span > 0) total / span else null, span / days, rem, refuel, span)
 }

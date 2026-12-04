@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -87,6 +88,8 @@ class MainActivity : ComponentActivity() {
 @Composable fun App(st: Store) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    val ctx = LocalContext.current
+    var refreshing by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(if (st.cars.none { !it.del }) 2 else 0) }
     var sheet by remember { mutableStateOf(false) }
     val cars = st.cars.filter { !it.del }
@@ -106,7 +109,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad)) {
+        PullToRefreshBox(refreshing, {
+            view.hap()
+            if (st.canSync()) {
+                refreshing = true
+                scope.launch {
+                    val ok = st.syncNow()
+                    refreshing = false
+                    view.hap(if (ok) 1 else 2)
+                    if (!ok) Toast.makeText(ctx, st.status, Toast.LENGTH_LONG).show()
+                }
+            } else Toast.makeText(ctx, "Sync nicht eingerichtet (Einstellungen)", Toast.LENGTH_SHORT).show()
+        }, Modifier.padding(pad)) {
             AnimatedContent(tab, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "tab") { t ->
                 when {
                     t == 2 -> CarsScreen(st)
@@ -263,6 +277,7 @@ class MainActivity : ComponentActivity() {
         Triple("Kosten gesamt", n(s.total, "€"), "cost"),
         Triple("Kosten pro km", n(s.perKm, "€"), "cost"),
         Triple("Kilometerstand", "${car.km} km", "km"),
+        Triple("Gesamtstrecke", "${s.dist} km", "km"),
         Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-", "km"),
         Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days, "km"))
     LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
