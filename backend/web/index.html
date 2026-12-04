@@ -337,5 +337,10 @@
         cars: km > car.km ? [{ ...car, km, upd: Date.now() }] : [],
       });
     }
+    function del(id) {
+      const e = D.entries.find((e) => e.id == id);
+      if (confirm("Löschen?"))
+        sync({ entries: [{ ...e, del: true, upd: Date.now() }] });
+    }
 </script>
 </html>
