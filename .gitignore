@@ -1,2 +1,4 @@
 android/carfoo/app/build/outputs/
 android/carfoo/.gradle
+android/carfoo/.idea
+android/carfoo/local.properties
