@@ -31,7 +31,6 @@
         android:icon="@mipmap/ic_launcher"
         android:label="carfoo"
         android:roundIcon="@mipmap/ic_launcher"
-        android:testOnly="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true" >
         <activity
