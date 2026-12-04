@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>carfoo</title>
-</head>
-<style>
+  </head>
+  <style>
     :root {
       --p: #00838f;
       --bg: #f2f7f8;
@@ -130,10 +130,10 @@
       opacity: 0.7;
     }
   </style>
-<body>
+  <body>
     <div id="app"></div>
-</body>
-<script>
+  </body>
+  <script>
     async function api(p, b, a) {
       const r = await fetch("api/" + p, {
         method: "POST",
@@ -441,5 +441,5 @@
     }
     addEventListener("resize", () => T && D.cars.length && chart());
     T ? sync().catch(() => draw()) : draw();
-</script>
+  </script>
 </html>
