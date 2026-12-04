@@ -87,16 +87,23 @@ class Store(ctx: Context) {
 class S(val cons: List<Pair<Long, Double>>, val ppl: List<Pair<Long, Double>>, val monthly: List<Pair<Long, Double>>, val kms: List<Pair<Long, Double>>,
         val avg: Double?, val total: Double, val perKm: Double?, val perDay: Double, val rem: Double?, val refuel: Double?, val dist: Int)
 
+private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+/** Chronologisch: zuerst nach Datum (Tag), am selben Tag nach Kilometerstand. Die Eintragungszeit spielt keine Rolle. */
+fun chrono(es: List<Entry>): List<Entry> = es.sortedWith(compareBy<Entry>({ dayStart(it.date) }, { it.km }))
+
 /** Verbrauch je Tankfüllung (Annahme: jedes Mal voll getankt) */
 fun consMap(es: List<Entry>): Map<String, Double> {
-    val fu = es.filter { it.type == "fuel" && it.liters > 0 }.sortedBy { it.km }
+    val fu = chrono(es.filter { it.type == "fuel" && it.liters > 0 })
     val m = HashMap<String, Double>()
     for (i in 1 until fu.size) { val d = fu[i].km - fu[i - 1].km; if (d > 0) m[fu[i].id] = fu[i].liters / d * 100 }
     return m
 }
 
 fun calc(car: Car, all: List<Entry>): S {
-    val es = all.filter { it.carId == car.id && !it.del }.sortedBy { it.km }
+    val es = chrono(all.filter { it.carId == car.id && !it.del })
     val fu = es.filter { it.type == "fuel" && it.liters > 0 }
     val cm = consMap(es)
     val cons = fu.filter { cm.containsKey(it.id) }.map { it.date to cm[it.id]!! }
@@ -106,14 +113,15 @@ fun calc(car: Car, all: List<Entry>): S {
     val ym = SimpleDateFormat("yyyyMM", Locale.US)
     val monthly = es.filter { it.total > 0 }.groupBy { ym.format(Date(it.date)) }.values.map { g -> g.minOf { it.date } to g.sumOf { it.total } }.sortedBy { it.first }
     val total = es.sumOf { it.total }
-    val span = if (es.isEmpty()) 0 else es.last().km - es.first().km
+    val span = if (es.isEmpty()) 0 else es.maxOf { it.km } - es.minOf { it.km }
     val days = if (es.isEmpty()) 1.0 else maxOf(1.0, (es.maxOf { it.date } - es.minOf { it.date }) / 86400000.0)
     val last = fu.lastOrNull()
     var rem: Double? = null; var refuel: Double? = null
     if (avg != null && last != null && car.tank > 0) {
         val range = car.tank / avg * 100
-        rem = range - (maxOf(car.km, es.last().km) - last.km); refuel = rem - range * 0.15
+        val cur = maxOf(car.km, es.maxOf { it.km })
+        rem = range - maxOf(0, cur - last.km); refuel = rem - range * 0.15
     }
-    return S(cons, fu.map { it.date to it.total / it.liters }, monthly, es.sortedBy { it.date }.map { it.date to it.km.toDouble() },
+    return S(cons, fu.map { it.date to it.total / it.liters }, monthly, es.map { it.date to it.km.toDouble() },
         avg, total, if (span > 0) total / span else null, span / days, rem, refuel, span)
 }
