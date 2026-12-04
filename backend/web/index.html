@@ -170,5 +170,25 @@
         $("#err").textContent = "Login fehlgeschlagen";
       }
     }
+    function calc() {
+      const es = D.entries
+          .filter((e) => e.carId == sel && !e.del)
+          .sort((a, b) => a.km - b.km),
+        fu = es.filter((e) => e.type == "fuel" && e.liters > 0),
+        cons = [],
+        ppl = [];
+      let sl = 0,
+        sd = 0;
+      fu.forEach((e, i) => {
+        ppl.push([e.date, e.total / e.liters]);
+        if (i) {
+          const d = e.km - fu[i - 1].km;
+          if (d > 0) {
+            cons.push([e.date, (e.liters / d) * 100]);
+            sl += e.liters;
+            sd += d;
+          }
+        }
+      });
 </script>
 </html>
