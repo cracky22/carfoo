@@ -94,6 +94,9 @@ private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
 /** Chronologisch: zuerst nach Datum (Tag), am selben Tag nach Kilometerstand. Die Eintragungszeit spielt keine Rolle. */
 fun chrono(es: List<Entry>): List<Entry> = es.sortedWith(compareBy<Entry>({ dayStart(it.date) }, { it.km }))
 
+/** Aktueller Kilometerstand = letzter Eintrag nach angegebenem Datum (nicht car.km, das kann veraltet/falsch sein). */
+fun curKm(car: Car, all: List<Entry>): Int = chrono(all.filter { it.carId == car.id && !it.del }).lastOrNull()?.km ?: car.km
+
 /** Verbrauch je Tankfüllung (Annahme: jedes Mal voll getankt) */
 fun consMap(es: List<Entry>): Map<String, Double> {
     val fu = chrono(es.filter { it.type == "fuel" && it.liters > 0 })
@@ -119,7 +122,7 @@ fun calc(car: Car, all: List<Entry>): S {
     var rem: Double? = null; var refuel: Double? = null
     if (avg != null && last != null && car.tank > 0) {
         val range = car.tank / avg * 100
-        val cur = maxOf(car.km, es.maxOf { it.km })
+        val cur = es.last().km // es ist chronologisch nach angegebenem Datum
         rem = range - maxOf(0, cur - last.km); refuel = rem - range * 0.15
     }
     return S(cons, fu.map { it.date to it.total / it.liters }, monthly, es.map { it.date to it.km.toDouble() },
