@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+import sqlite3, os, json, secrets, hashlib, hmac, argparse
+from flask import Flask, request, jsonify, send_from_directory
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB = os.environ.get("CARFOO_DB", os.path.join(HERE, "carfoo.db"))
+
+def conn():
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
+    c.executescript("")
+    return c
+
+def hp(pw, salt): return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200000).hex()
+
+app = Flask(__name__)
+
+def cur_user():
+    tok = request.headers.get("Authorization", "")[7:]
+    r = conn().execute("select user from tokens where token=?", (tok,)).fetchone()
+    return r["user"] if r else None
+
+@app.get("/")
+def index(): return send_from_directory(os.path.join(HERE, "web"), "index.html")
+
+@app.post("/api/login")
+def login():
+    j = request.get_json(force=True, silent=True) or {}
+    c = conn(); r = c.execute("select * from users where name=?", (j.get("user", ""),)).fetchone()
+    if not r or not hmac.compare_digest(r["pw"], hp(j.get("password", ""), r["salt"])):
+        return jsonify(error="login"), 401
+    t = secrets.token_hex(24); c.execute("insert into tokens values(?,?)", (t, r["name"])); c.commit()
+    return jsonify(token=t)
+
+@app.post("/api/sync")
+def sync():
+    u = cur_user()
+    if not u: return jsonify(error="auth"), 401
+    j = request.get_json(force=True, silent=True) or {}; c = conn()
+    for kind in ("cars", "entries"):
+        for o in j.get(kind, []):
+            r = c.execute("select upd from data where user=? and kind=? and id=?", (u, kind, o["id"])).fetchone()
+            if not r or o.get("upd", 0) > r["upd"]:
+                c.execute("replace into data values(?,?,?,?,?)", (u, kind, o["id"], o.get("upd", 0), json.dumps(o)))
+    c.commit()
+    return jsonify({k: [json.loads(r["js"]) for r in c.execute("select js from data where user=? and kind=?", (u, k))]
+                    for k in ("cars", "entries")})
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(); a.add_argument("--host", default="0.0.0.0"); a.add_argument("--port", type=int, default=8080)
+    x = a.parse_args(); conn(); app.run(host=x.host, port=x.port)
