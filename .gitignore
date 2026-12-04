@@ -1,4 +1,10 @@
-android/carfoo/app/build/outputs/
-android/carfoo/.gradle
-android/carfoo/.idea
+android/carfoo/build/
+android/carfoo/app/build/
+android/carfoo/.gradle/
+android/carfoo/.idea/
+android/carfoo/.kotlin/
 android/carfoo/local.properties
+
+# Python
+__pycache__/
+*.py[cod]
