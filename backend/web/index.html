@@ -232,5 +232,41 @@
         refuel: re,
       };
     }
+    function draw() {
+      const A = $("#app");
+      if (!T) {
+        A.innerHTML = `<main><div class=card style="max-width:360px;margin:12vh auto"><h2>carfoo</h2><input id=u placeholder=Benutzer><input id=pw type=password placeholder=Passwort><button onclick=login()>Anmelden</button><p id=err></p></div></main>`;
+        return;
+      }
+      const cars = D.cars.filter((c) => !c.del);
+      if (!cars.find((c) => c.id == sel)) sel = cars[0]?.id || "";
+      localStorage.sel = sel;
+      const car = cars.find((c) => c.id == sel);
+      let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;draw()">${cars.map((c) => `<option value=${c.id} ${c.id == sel ? "selected" : ""}>${c.name}</option>`).join("")}</select>${car ? car.km + " km" : ""}<span style=flex:1></span><button onclick="T='';localStorage.t='';draw()">Abmelden</button></header><main>`;
+      h += `<details class=card><summary>Auto hinzufügen</summary><input id=cn placeholder=Name><select id=cf><option>Super E5<option>Super E10<option>Super Plus<option>Diesel<option>LPG</select><input id=ct placeholder="Tankgröße (L)" inputmode=decimal><input id=ck placeholder=Kilometerstand inputmode=numeric><button onclick=addCar()>Speichern</button></details>`;
+      if (car) {
+        const s = calc(),
+          unit = { cons: "L/100km", ppl: "€/L", cost: "€", km: "km" }[met],
+          C = (t, v, k) =>
+            `<div class="s ${met == k ? "on" : ""}" onclick="met='${k}';selPt=-1;draw()"><small>${t}</small><b>${v}</b></div>`,
+          n = (v, u, d = 2) => (v == null ? "–" : f(v, d) + " " + u);
+        const days =
+          s.rem != null && s.perDay > 0
+            ? " · " + dt(Date.now() + (s.rem / s.perDay) * 864e5)
+            : "";
+        h += `<div class=card><div id=sv style="color:var(--p);font-weight:600;min-height:24px"></div><canvas id=cv></canvas><div class=g>${C("Ø Verbrauch", n(s.avg, "L/100km"), "cons")}${C("Ø Literpreis", n(s.ppl.length ? s.ppl.reduce((a, p) => a + p[1], 0) / s.ppl.length : null, "€/L"), "ppl")}${C("Kosten gesamt", n(s.tot, "€"), "cost")}${C("Kosten pro km", n(s.perKm, "€"), "cost")}${C("Nächstes Tanken", s.refuel != null ? "in ~" + f(Math.max(0, s.refuel), 0) + " km" : "–", "km")}${C("Tank leer ca.", s.rem != null ? "in ~" + f(Math.max(0, s.rem), 0) + " km" + days : "–", "km")}</div></div>`;
+        h += `<div class=card><b>Neuer Eintrag</b><select id=et onchange=ef()><option value=fuel>Tanken<option value=reading>Ablesung<option value=expense>Ausgabe</select><input id=ek placeholder="Kilometerstand" inputmode=numeric value=${car.km}><input id=ed type=date value=${new Date().toISOString().slice(0, 10)}><span id=ff><input id=el placeholder="Liter" inputmode=decimal><input id=eg placeholder="Gesamtpreis (€)" inputmode=decimal><input id=ep placeholder="Literpreis (€)" inputmode=decimal><small>Zwei der drei Werte genügen.</small></span><span id=fx hidden><select id=ec><option>Reifen<option>Reparatur<option>Ölwechsel<option>Sonstiges</select><input id=eg2 placeholder="Kosten (€)" inputmode=decimal><input id=en placeholder=Notiz></span><button onclick=addE()>Speichern</button></div>`;
+        h += `<div class=card><table>${D.entries
+          .filter((e) => e.carId == sel && !e.del)
+          .sort((a, b) => b.km - a.km || b.date - a.date)
+          .map(
+            (e) =>
+              `<tr><td>${{ fuel: "⛽", reading: "🔢", expense: "🔧" }[e.type]}</td><td><b>${e.type == "expense" ? e.cat : e.type == "fuel" ? car.fuel : "Ablesung"}</b><br><small>${f(e.km, 0)} km${e.type == "fuel" ? " · " + f(e.liters) + " L · " + f(e.total / e.liters, 3) + " €/L" : ""} ${e.note || ""}</small></td><td style=text-align:right>${e.total ? f(e.total) + " €" : ""}<br><small>${dt(e.date)}</small></td><td><button class=x onclick="del('${e.id}')">✕</button></td></tr>`,
+          )
+          .join("")}</table></div>`;
+      }
+      A.innerHTML = h + "</main>";
+      if (car) chart();
+    }
 </script>
 </html>
