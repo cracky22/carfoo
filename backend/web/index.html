@@ -1,10 +1,9 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>carfoo</title>
-  </head>
+<html lang="de">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>carfoo</title>
   <style>
     :root {
       --p: #00838f;
@@ -130,10 +129,24 @@
       opacity: 0.7;
     }
   </style>
-  <body>
-    <div id="app"></div>
-  </body>
+  <div id="app"></div>
   <script>
+    const $ = (s) => document.querySelector(s),
+      f = (n, d = 2) =>
+        Number(n).toLocaleString("de-DE", {
+          minimumFractionDigits: d,
+          maximumFractionDigits: d,
+        }),
+      dt = (t) => new Date(t).toLocaleDateString("de-DE");
+    let T = localStorage.t || "",
+      D = { cars: [], entries: [] },
+      sel = localStorage.sel || "",
+      met = "cons",
+      selPt = -1;
+    const uid = () =>
+      ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) =>
+        (c ^ ((Math.random() * 16) >> (c / 4))).toString(16),
+      );
     async function api(p, b, a) {
       const r = await fetch("api/" + p, {
         method: "POST",
