@@ -152,5 +152,23 @@
       if (!r.ok) throw r.status;
       return r.json();
     }
+    async function sync(a = {}) {
+      D = await api("sync", { cars: a.cars || [], entries: a.entries || [] });
+      draw();
+    }
+    async function login() {
+      try {
+        const r = await api(
+          "login",
+          { user: $("#u").value, password: $("#pw").value },
+          1,
+        );
+        T = r.token;
+        localStorage.t = T;
+        await sync();
+      } catch (e) {
+        $("#err").textContent = "Login fehlgeschlagen";
+      }
+    }
 </script>
 </html>
