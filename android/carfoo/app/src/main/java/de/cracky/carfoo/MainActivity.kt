@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text(car?.name ?: "Kein Auto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${car?.fuel ?: ""} · ${f((car?.km ?: 0).toDouble(), 0)} km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${car?.fuel ?: ""} · ${f((car?.let { curKm(it, st.entries) } ?: 0).toDouble(), 0)} km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Default.ArrowDropDown, null)
                 }
@@ -307,7 +307,7 @@ fun Modifier.road(): Modifier = drawBehind {
         Triple("Ø Literpreis", n(s.ppl.map { it.second }.average().takeIf { !it.isNaN() }, "€/L", 3), "ppl"),
         Triple("Kosten gesamt", n(s.total, "€"), "cost"),
         Triple("Kosten pro km", n(s.perKm, "€"), "cost"),
-        Triple("Kilometerstand", "${f(car.km.toDouble(), 0)} km", "km"),
+        Triple("Kilometerstand", "${f(curKm(car, st.entries.toList()).toDouble(), 0)} km", "km"),
         Triple("Gesamtstrecke", "${f(s.dist.toDouble(), 0)} km", "km"),
         Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-", "km"),
         Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days, "km"))
@@ -353,7 +353,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
     var type by remember { mutableIntStateOf(when (edit?.type) { "reading" -> 1; "expense" -> 2; else -> 0 }) }
-    var km by remember { mutableStateOf((edit?.km ?: car.km).toString()) }
+    var km by remember { mutableStateOf((edit?.km ?: curKm(car, st.entries)).toString()) }
     var lit by remember { mutableStateOf(if (edit != null && edit.liters > 0) f(edit.liters) else "") }
     var tot by remember { mutableStateOf(if (edit != null && edit.total > 0) f(edit.total) else "") }
     var ppl by remember { mutableStateOf("") }
