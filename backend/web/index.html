@@ -190,5 +190,47 @@
           }
         }
       });
+      const m = {};
+      es.filter((e) => e.total > 0).forEach((e) => {
+        const k = new Date(e.date).toISOString().slice(0, 7);
+        m[k] = m[k] || [e.date, 0];
+        m[k][1] += e.total;
+      });
+      const kms = es
+          .slice()
+          .sort((a, b) => a.date - b.date)
+          .map((e) => [e.date, e.km]),
+        tot = es.reduce((a, e) => a + e.total, 0),
+        span = es.length ? es[es.length - 1].km - es[0].km : 0;
+      const days = es.length
+          ? Math.max(
+              1,
+              (Math.max(...es.map((e) => e.date)) -
+                Math.min(...es.map((e) => e.date))) /
+                864e5,
+            )
+          : 1,
+        avg = sd ? (sl / sd) * 100 : null,
+        car = D.cars.find((c) => c.id == sel),
+        last = fu[fu.length - 1];
+      let rem = null;
+      if (avg && last && car.tank > 0) {
+        const r = (car.tank / avg) * 100;
+        rem = r - (car.km - last.km);
+        var re = rem - r * 0.15;
+      }
+      return {
+        cons,
+        ppl,
+        cost: Object.values(m),
+        km: kms,
+        avg,
+        tot,
+        perKm: span > 0 ? tot / span : null,
+        perDay: span / days,
+        rem,
+        refuel: re,
+      };
+    }
 </script>
 </html>
