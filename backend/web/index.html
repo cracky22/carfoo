@@ -411,7 +411,35 @@
         x.arc(X(selPt), Y(pts[selPt][1]), 4, 0, 7);
         x.fillStyle = "#fff";
         x.fill();
-        if (k < 1)
+        if (k < 1) requestAnimationFrame(fr);
       }
+      requestAnimationFrame(fr);
+      const pick = (ev) => {
+        const b = cv.getBoundingClientRect();
+        selPt = Math.max(
+          0,
+          Math.min(
+            pts.length - 1,
+            Math.round(
+              ((ev.clientX - b.left - 24) / (W - 48)) * (pts.length - 1),
+            ),
+          ),
+        );
+        chart2();
+      };
+      cv.onclick = pick;
+      cv.onmousemove = (ev) => ev.buttons && pick(ev);
+      function chart2() {
+        const k = selPt;
+        $("#sv").textContent = f(pts[k][1]) + " " + u + " · " + dt(pts[k][0]);
+        x.clearRect(0, 0, W, H);
+        requestAnimationFrame((ts) => {
+          t0 = ts - 9999;
+          fr(ts);
+        });
+      }
+    }
+    addEventListener("resize", () => T && D.cars.length && chart());
+    T ? sync().catch(() => draw()) : draw();
 </script>
 </html>
