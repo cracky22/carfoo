@@ -1,0 +1,20 @@
+{
+    "logs": [
+        {
+            "outputFile": "de.cracky.carfoo.app-mergeDebugResources-48:/values-v16/values-v16.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\marti\\.gradle\\caches\\9.6.0\\transforms\\908858e9b5eb9321f06c407dfccb1079\\transformed\\appcompat-1.6.1\\res\\values-v16\\values-v16.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "5",
+                        "endColumns": "12",
+                        "endOffsets": "223"
+                    }
+                }
+            ]
+        }
+    ]
+}

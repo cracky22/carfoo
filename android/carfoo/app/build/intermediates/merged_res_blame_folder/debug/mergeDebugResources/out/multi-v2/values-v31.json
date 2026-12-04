@@ -1,0 +1,26 @@
+{
+    "logs": [
+        {
+            "outputFile": "de.cracky.carfoo.app-mergeDebugResources-48:/values-v31/values-v31.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\marti\\Documents\\GitHub\\carfoo\\android\\carfoo\\app\\src\\main\\res\\values-v31\\colors.xml",
+                    "from": {
+                        "startLines": "0",
+                        "startColumns": "49",
+                        "startOffsets": "49",
+                        "endColumns": "127",
+                        "endOffsets": "127"
+                    },
+                    "to": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "82",
+                        "endOffsets": "133"
+                    }
+                }
+            ]
+        }
+    ]
+}
