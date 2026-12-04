@@ -133,4 +133,24 @@
 <body>
     <div id="app"></div>
 </body>
+<script>
+    async function api(p, b, a) {
+      const r = await fetch("api/" + p, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + T,
+        },
+        body: JSON.stringify(b || {}),
+      });
+      if (r.status == 401 && !a) {
+        T = "";
+        localStorage.t = "";
+        draw();
+        throw 0;
+      }
+      if (!r.ok) throw r.status;
+      return r.json();
+    }
+</script>
 </html>
