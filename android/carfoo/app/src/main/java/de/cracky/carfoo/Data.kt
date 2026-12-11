@@ -8,22 +8,99 @@ import java.io.File
 import java.net.*
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.roundToInt
 
-data class Car(val id: String = UUID.randomUUID().toString(), val name: String, val fuel: String, val tank: Double, val km: Int,
-               val upd: Long = System.currentTimeMillis(), val del: Boolean = false)
-data class Entry(val id: String = UUID.randomUUID().toString(), val carId: String, val type: String, val date: Long = System.currentTimeMillis(),
-                 val km: Int, val liters: Double = 0.0, val total: Double = 0.0, val cat: String = "", val note: String = "",
-                 val upd: Long = System.currentTimeMillis(), val del: Boolean = false)
+val EXPENSE_CATS = listOf("Reifen", "Reparatur", "Ölwechsel", "TÜV", "Sonstiges")
 
-fun Car.js() = JSONObject().put("id", id).put("name", name).put("fuel", fuel).put("tank", tank).put("km", km).put("upd", upd).put("del", del)
-fun JSONObject.car() = Car(getString("id"), optString("name"), optString("fuel"), optDouble("tank", 0.0), optInt("km"), optLong("upd"), optBoolean("del"))
-fun Entry.js() = JSONObject().put("id", id).put("carId", carId).put("type", type).put("date", date).put("km", km).put("liters", liters)
-    .put("total", total).put("cat", cat).put("note", note).put("upd", upd).put("del", del)
-fun JSONObject.entry() = Entry(getString("id"), getString("carId"), getString("type"), optLong("date"), optInt("km"), optDouble("liters", 0.0),
-    optDouble("total", 0.0), optString("cat"), optString("note"), optLong("upd"), optBoolean("del"))
+data class Reminder(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: String = "custom", // "tuv", "oil", "custom"
+    val title: String,
+    val enabled: Boolean = true,
+    val months: Int = 0,
+    val kmInterval: Int = 0,
+    val lastDate: Long = 0L,
+    val lastKm: Int = 0
+)
+
+data class Car(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val fuel: String,
+    val tank: Double,
+    val km: Int,
+    val reminders: List<Reminder> = emptyList(),
+    val upd: Long = System.currentTimeMillis(),
+    val del: Boolean = false
+)
+
+data class Entry(
+    val id: String = UUID.randomUUID().toString(),
+    val carId: String,
+    val type: String,
+    val date: Long = System.currentTimeMillis(),
+    val km: Int,
+    val liters: Double = 0.0,
+    val total: Double = 0.0,
+    val cat: String = "",
+    val note: String = "",
+    val full: Boolean = true,
+    val upd: Long = System.currentTimeMillis(),
+    val del: Boolean = false
+)
+
+fun Reminder.js(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("kind", kind)
+    .put("title", title)
+    .put("enabled", enabled)
+    .put("months", months)
+    .put("kmInterval", kmInterval)
+    .put("lastDate", lastDate)
+    .put("lastKm", lastKm)
+
+fun JSONObject.reminder() = Reminder(
+    id = optString("id", UUID.randomUUID().toString()),
+    kind = optString("kind", "custom"),
+    title = optString("title", "Erinnerung"),
+    enabled = optBoolean("enabled", true),
+    months = optInt("months", 0),
+    kmInterval = optInt("kmInterval", 0),
+    lastDate = optLong("lastDate", 0L),
+    lastKm = optInt("lastKm", 0)
+)
+
+fun Car.js(): JSONObject = JSONObject()
+    .put("id", id).put("name", name).put("fuel", fuel).put("tank", tank).put("km", km)
+    .put("reminders", JSONArray(reminders.map { it.js() }))
+    .put("upd", upd).put("del", del)
+
+fun JSONObject.car(): Car {
+    val rems = optJSONArray("reminders")?.let { a ->
+        List(a.length()) { i -> a.getJSONObject(i).reminder() }
+    } ?: emptyList()
+    return Car(getString("id"), optString("name"), optString("fuel"), optDouble("tank", 0.0), optInt("km"), rems, optLong("upd"), optBoolean("del"))
+}
+
+fun Entry.js(): JSONObject = JSONObject()
+    .put("id", id).put("carId", carId).put("type", type).put("date", date).put("km", km)
+    .put("liters", liters).put("total", total).put("cat", cat).put("note", note)
+    .put("full", full).put("upd", upd).put("del", del)
+
+fun JSONObject.entry() = Entry(
+    getString("id"), getString("carId"), getString("type"), optLong("date"), optInt("km"),
+    optDouble("liters", 0.0), optDouble("total", 0.0), optString("cat"), optString("note"),
+    optBoolean("full", true), optLong("upd"), optBoolean("del")
+)
 
 fun f(d: Double, n: Int = 2): String = String.format(Locale.GERMANY, "%.${n}f", d)
 fun dt(l: Long): String = SimpleDateFormat("dd.MM.yyyy", Locale.GERMANY).format(Date(l))
+
+fun defaultTuvReminder(lastDate: Long = 0L, lastKm: Int = 0) =
+    Reminder(kind = "tuv", title = "TÜV", enabled = true, months = 24, kmInterval = 0, lastDate = lastDate, lastKm = lastKm)
+
+fun defaultOilReminder(lastDate: Long = 0L, lastKm: Int = 0) =
+    Reminder(kind = "oil", title = "Ölwechsel", enabled = true, months = 12, kmInterval = 15000, lastDate = lastDate, lastKm = lastKm)
 
 class Store(ctx: Context) {
     private val file = File(ctx.filesDir, "carfoo.json")
@@ -84,11 +161,27 @@ class Store(ctx: Context) {
     }
 }
 
-class S(val cons: List<Pair<Long, Double>>, val ppl: List<Pair<Long, Double>>, val monthly: List<Pair<Long, Double>>, val kms: List<Pair<Long, Double>>,
-        val avg: Double?, val total: Double, val perKm: Double?, val perDay: Double, val rem: Double?, val refuel: Double?, val dist: Int)
+class S(
+    val cons: List<Pair<Long, Double>>,
+    val ppl: List<Pair<Long, Double>>,
+    val monthly: List<Pair<Long, Double>>,
+    val kms: List<Pair<Long, Double>>,
+    val avg: Double?,
+    val total: Double,
+    val perKm: Double?,
+    val perDay: Double,
+    val rem: Double?,
+    val refuel: Double?,
+    val dist: Int
+)
 
-private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
+fun dayStart(t: Long): Long = Calendar.getInstance().apply {
     timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+fun addMonths(t: Long, months: Int): Long = Calendar.getInstance().apply {
+    timeInMillis = dayStart(t)
+    add(Calendar.MONTH, months)
 }.timeInMillis
 
 /** Chronologisch: zuerst nach Datum (Tag), am selben Tag nach Kilometerstand. Die Eintragungszeit spielt keine Rolle. */
@@ -97,34 +190,174 @@ fun chrono(es: List<Entry>): List<Entry> = es.sortedWith(compareBy<Entry>({ dayS
 /** Aktueller Kilometerstand = letzter Eintrag nach angegebenem Datum (nicht car.km, das kann veraltet/falsch sein). */
 fun curKm(car: Car, all: List<Entry>): Int = chrono(all.filter { it.carId == car.id && !it.del }).lastOrNull()?.km ?: car.km
 
-/** Verbrauch je Tankfüllung (Annahme: jedes Mal voll getankt) */
-fun consMap(es: List<Entry>): Map<String, Double> {
+/** Ein Verbrauchsabschnitt: von einer Volltankung bis zur nächsten. liters = alles, was dazwischen (inkl. Teilbetankungen) getankt wurde. */
+class Seg(val e: Entry, val liters: Double, val dist: Int)
+
+/**
+ * Verbrauch nur zwischen zwei Volltankungen: Teilbetankungen dazwischen werden aufsummiert.
+ * Eine Teilbetankung hat selbst keinen Verbrauchswert, ihre Liter zählen zum nächsten vollen Abschnitt.
+ */
+fun segments(es: List<Entry>): List<Seg> {
     val fu = chrono(es.filter { it.type == "fuel" && it.liters > 0 })
-    val m = HashMap<String, Double>()
-    for (i in 1 until fu.size) { val d = fu[i].km - fu[i - 1].km; if (d > 0) m[fu[i].id] = fu[i].liters / d * 100 }
-    return m
+    val out = ArrayList<Seg>()
+    var base: Int? = null; var acc = 0.0
+    for (e in fu) {
+        if (base != null) acc += e.liters
+        if (e.full) {
+            if (base != null) { val d = e.km - base; if (d > 0) out.add(Seg(e, acc, d)) }
+            base = e.km; acc = 0.0
+        }
+    }
+    return out
 }
+
+/** Verbrauch (L/100km) je Volltankung, die einen Abschnitt abschließt. */
+fun consMap(es: List<Entry>): Map<String, Double> = segments(es).associate { it.e.id to it.liters / it.dist * 100 }
 
 fun calc(car: Car, all: List<Entry>): S {
     val es = chrono(all.filter { it.carId == car.id && !it.del })
     val fu = es.filter { it.type == "fuel" && it.liters > 0 }
-    val cm = consMap(es)
-    val cons = fu.filter { cm.containsKey(it.id) }.map { it.date to cm[it.id]!! }
-    var sl = 0.0; var sd = 0
-    for (i in 1 until fu.size) { val d = fu[i].km - fu[i - 1].km; if (d > 0) { sl += fu[i].liters; sd += d } }
+    val sg = segments(es)
+    val cons = sg.map { it.e.date to it.liters / it.dist * 100 }
+    val sl = sg.sumOf { it.liters }; val sd = sg.sumOf { it.dist }
     val avg = if (sd > 0) sl / sd * 100 else null
     val ym = SimpleDateFormat("yyyyMM", Locale.US)
     val monthly = es.filter { it.total > 0 }.groupBy { ym.format(Date(it.date)) }.values.map { g -> g.minOf { it.date } to g.sumOf { it.total } }.sortedBy { it.first }
     val total = es.sumOf { it.total }
     val span = if (es.isEmpty()) 0 else es.maxOf { it.km } - es.minOf { it.km }
     val days = if (es.isEmpty()) 1.0 else maxOf(1.0, (es.maxOf { it.date } - es.minOf { it.date }) / 86400000.0)
-    val last = fu.lastOrNull()
+    // Bezugspunkt für die Reichweite ist die letzte Volltankung; Teilbetankungen danach erhöhen die Reichweite
+    val li = fu.indexOfLast { it.full }
     var rem: Double? = null; var refuel: Double? = null
-    if (avg != null && last != null && car.tank > 0) {
+    if (avg != null && li >= 0 && car.tank > 0) {
         val range = car.tank / avg * 100
-        val cur = es.last().km // es ist chronologisch nach angegebenem Datum
-        rem = range - maxOf(0, cur - last.km); refuel = rem - range * 0.15
+        val cur = es.last().km
+        val extra = fu.drop(li + 1).sumOf { it.liters } / avg * 100
+        rem = minOf(range, range - maxOf(0, cur - fu[li].km) + extra); refuel = rem - range * 0.15
     }
     return S(cons, fu.map { it.date to it.total / it.liters }, monthly, es.map { it.date to it.km.toDouble() },
         avg, total, if (span > 0) total / span else null, span / days, rem, refuel, span)
+}
+
+// ---------- Erinnerungen (TÜV, Ölwechsel, etc.) ----------
+enum class Urgency { OVERDUE, DUE_SOON, OK, UNSET }
+
+data class ReminderStatus(
+    val reminder: Reminder,
+    val dueDate: Long?,
+    val daysLeft: Int?,
+    val dueKm: Int?,
+    val kmLeft: Int?,
+    val urgency: Urgency
+)
+
+fun evalReminder(r: Reminder, currentKm: Int, now: Long = System.currentTimeMillis()): ReminderStatus {
+    val dueDate = if (r.months > 0 && r.lastDate > 0L) addMonths(r.lastDate, r.months) else null
+    val daysLeft = dueDate?.let { ((dayStart(it) - dayStart(now)).toDouble() / 86400000.0).roundToInt() }
+    val dueKm = if (r.kmInterval > 0 && (r.lastKm > 0 || r.lastDate > 0L)) r.lastKm + r.kmInterval else null
+    val kmLeft = dueKm?.let { it - currentKm }
+    val urgency = when {
+        dueDate == null && dueKm == null -> Urgency.UNSET
+        (daysLeft != null && daysLeft < 0) || (kmLeft != null && kmLeft <= 0) -> Urgency.OVERDUE
+        (daysLeft != null && daysLeft <= 30) || (kmLeft != null && kmLeft <= 1000) -> Urgency.DUE_SOON
+        else -> Urgency.OK
+    }
+    return ReminderStatus(r, dueDate, daysLeft, dueKm, kmLeft, urgency)
+}
+
+fun reminderSummary(st: ReminderStatus): String {
+    val parts = mutableListOf<String>()
+    st.daysLeft?.let { d ->
+        parts += when {
+            d < 0 -> "seit ${-d} ${if (d == -1) "Tag" else "Tagen"} überfällig (${dt(st.dueDate!!)})"
+            d == 0 -> "heute fällig (${dt(st.dueDate!!)})"
+            else -> "in $d ${if (d == 1) "Tag" else "Tagen"} (${dt(st.dueDate!!)})"
+        }
+    }
+    st.kmLeft?.let { k ->
+        parts += when {
+            k <= 0 -> "${f((-k).toDouble(), 0)} km drüber (bei ${f(st.dueKm!!.toDouble(), 0)} km)"
+            else -> "in ${f(k.toDouble(), 0)} km (bei ${f(st.dueKm!!.toDouble(), 0)} km)"
+        }
+    }
+    return if (parts.isEmpty()) "Letzter Termin nicht gesetzt" else parts.joinToString(" · ")
+}
+
+/** Aktualisiert passende aktive Erinnerungen automatisch beim Speichern einer Ausgabe (z. B. TÜV oder Ölwechsel). */
+fun applyExpenseToReminders(car: Car, entry: Entry): Car? {
+    if (entry.type != "expense" || car.reminders.isEmpty()) return null
+    val cLow = entry.cat.lowercase(Locale.GERMANY)
+    var changed = false
+    val updated = car.reminders.map { r ->
+        val matches = r.enabled && (
+            (cLow == "tüv" && (r.kind == "tuv" || r.title.lowercase(Locale.GERMANY).contains("tüv"))) ||
+            (cLow == "ölwechsel" && (r.kind == "oil" || r.title.lowercase(Locale.GERMANY).contains("öl")))
+        )
+        if (matches && (entry.date >= r.lastDate || entry.km >= r.lastKm)) {
+            changed = true
+            r.copy(lastDate = maxOf(r.lastDate, entry.date), lastKm = maxOf(r.lastKm, entry.km))
+        } else r
+    }
+    return if (changed) car.copy(reminders = updated) else null
+}
+
+// ---------- Jahresrückblick (29.12. – 31.12. und 01.01. – 03.01.) ----------
+/** Gibt das Jahr für den Jahresrückblick zurück, wenn heute zwischen 29.12. und 03.01. liegt, sonst null. */
+fun yearReviewTarget(now: Long = System.currentTimeMillis()): Int? {
+    val c = Calendar.getInstance().apply { timeInMillis = now }
+    val m = c.get(Calendar.MONTH)
+    val d = c.get(Calendar.DAY_OF_MONTH)
+    val y = c.get(Calendar.YEAR)
+    return when {
+        m == Calendar.DECEMBER && d in 29..31 -> y
+        m == Calendar.JANUARY && d in 1..3 -> y - 1
+        else -> null
+    }
+}
+
+class YearReview(
+    val year: Int,
+    val distKm: Int,
+    val refuels: Int,
+    val liters: Double,
+    val fuelCost: Double,
+    val expenseCost: Double,
+    val totalCost: Double,
+    val avgCons: Double?,
+    val avgPpl: Double?,
+    val costPerKm: Double?,
+    val topMonth: String?,
+    val entryCount: Int
+)
+
+private fun entryYear(t: Long): Int = Calendar.getInstance().apply { timeInMillis = t }.get(Calendar.YEAR)
+
+fun availableReviewYears(car: Car, all: List<Entry>): List<Int> =
+    all.filter { it.carId == car.id && !it.del }.map { entryYear(it.date) }.distinct().sortedDescending()
+
+fun calcYearReview(car: Car, all: List<Entry>, year: Int): YearReview? {
+    val es = chrono(all.filter { it.carId == car.id && !it.del })
+    val yes = es.filter { entryYear(it.date) == year }
+    if (yes.isEmpty()) return null
+    val baseKm = es.lastOrNull { entryYear(it.date) < year }?.km ?: yes.first().km
+    val maxKm = yes.maxOf { it.km }
+    val distKm = maxOf(0, maxKm - baseKm)
+    val fu = yes.filter { it.type == "fuel" && it.liters > 0 }
+    val liters = fu.sumOf { it.liters }
+    val fuelCost = fu.sumOf { it.total }
+    val expenseCost = yes.filter { it.type == "expense" }.sumOf { it.total }
+    val totalCost = yes.sumOf { it.total }
+    val yearSegs = segments(es).filter { entryYear(it.e.date) == year }
+    val segL = yearSegs.sumOf { it.liters }; val segD = yearSegs.sumOf { it.dist }
+    val avgCons = if (segD > 0) segL / segD * 100 else null
+    val avgPpl = if (liters > 0) fuelCost / liters else null
+    val costPerKm = if (distKm > 0) totalCost / distKm else null
+    val mf = SimpleDateFormat("MMMM", Locale.GERMANY)
+    val topM = yes.filter { it.total > 0 }
+        .groupBy { Calendar.getInstance().apply { timeInMillis = it.date }.get(Calendar.MONTH) }
+        .values
+        .map { g -> mf.format(Date(g.first().date)) to g.sumOf { it.total } }
+        .maxByOrNull { it.second }
+        ?.let { "${it.first} (${f(it.second)} €)" }
+    return YearReview(year, distKm, fu.size, liters, fuelCost, expenseCost, totalCost, avgCons, avgPpl, costPerKm, topM, yes.size)
 }

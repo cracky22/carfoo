@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 package de.cracky.carfoo
 
+import android.Manifest
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -61,6 +62,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
@@ -104,11 +106,18 @@ class MainActivity : ComponentActivity() {
     var tab by remember { mutableIntStateOf(if (st.cars.none { !it.del }) 2 else 0) }
     var sheet by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Entry?>(null) }
+    var reminderCar by remember { mutableStateOf<Car?>(null) }
+    var reviewYear by remember { mutableStateOf<Int?>(null) }
     val cars = st.cars.filter { !it.del }
     val car = cars.find { it.id == st.sel } ?: cars.firstOrNull()
-    LaunchedEffect(Unit) { st.trySync(scope) }
+    LaunchedEffect(Unit) {
+        ReminderNotifier.ensureChannel(ctx)
+        ReminderNotifier.scheduleDaily(ctx)
+        ReminderNotifier.checkAndNotify(ctx, st.cars, st.entries)
+        st.trySync(scope)
+    }
     Scaffold(
-        topBar = { if (tab < 2) TopBar(st, cars, car) },
+        topBar = { if (tab < 2) TopBar(st, cars, car) { car?.let { reminderCar = it } } },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 listOf("Verlauf" to Icons.Default.Timeline, "Statistik" to Icons.Default.BarChart, "Autos" to Icons.Default.DirectionsCar, "Einstellungen" to Icons.Default.Settings)
@@ -131,6 +140,7 @@ class MainActivity : ComponentActivity() {
                 scope.launch {
                     val ok = st.syncNow()
                     refreshing = false
+                    if (ok) ReminderNotifier.checkAndNotify(ctx, st.cars, st.entries)
                     view.hap(if (ok) 1 else 2)
                     if (!ok) Toast.makeText(ctx, st.status, Toast.LENGTH_LONG).show()
                 }
@@ -138,32 +148,53 @@ class MainActivity : ComponentActivity() {
         }, Modifier.padding(pad)) {
             AnimatedContent(tab, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "tab") { t ->
                 when {
-                    t == 2 -> CarsScreen(st)
-                    t == 3 -> SettingsScreen(st)
+                    t == 2 -> CarsScreen(st) { reminderCar = it }
+                    t == 3 -> SettingsScreen(st, car) { y -> reviewYear = y }
                     car == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
-                    t == 0 -> Timeline(st, car) { view.hap(); edit = it }
-                    else -> StatsScreen(st, car)
+                    t == 0 -> Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y })
+                    else -> StatsScreen(st, car) { y -> reviewYear = y }
                 }
             }
         }
     }
     if (car != null && (sheet || edit != null)) EntrySheet(st, car, scope, edit) { sheet = false; edit = null }
+    reminderCar?.let { rc ->
+        val fresh = st.cars.find { it.id == rc.id } ?: rc
+        RemindersSheet(st, fresh, scope) { reminderCar = null }
+    }
+    if (car != null && reviewYear != null) {
+        YearReviewDialog(car, st.entries.toList(), reviewYear!!) { reviewYear = null }
+    }
 }
 
-@Composable fun TopBar(st: Store, cars: List<Car>, car: Car?) {
+@Composable fun TopBar(st: Store, cars: List<Car>, car: Car?, onReminders: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val km = car?.let { curKm(it, st.entries) } ?: 0
+    val alertCount = car?.reminders?.filter { it.enabled }?.count {
+        val u = evalReminder(it, km).urgency
+        u == Urgency.OVERDUE || u == Urgency.DUE_SOON
+    } ?: 0
     TopAppBar(
         title = {
             Box {
                 Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text(car?.name ?: "Kein Auto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${car?.fuel ?: ""} · ${f((car?.let { curKm(it, st.entries) } ?: 0).toDouble(), 0)} km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${car?.fuel ?: ""} · ${f(km.toDouble(), 0)} km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Default.ArrowDropDown, null)
                 }
                 DropdownMenu(open, { open = false }) {
                     cars.forEach { c -> DropdownMenuItem({ Text(c.name) }, { st.sel = c.id; st.pref(); open = false }) }
+                }
+            }
+        },
+        actions = {
+            if (car != null) {
+                IconButton(onReminders) {
+                    BadgedBox(badge = { if (alertCount > 0) Badge { Text("$alertCount") } }) {
+                        Icon(if (alertCount > 0) Icons.Default.NotificationsActive else Icons.Default.Notifications, "Erinnerungen")
+                    }
                 }
             }
         },
@@ -190,14 +221,30 @@ fun Modifier.road(): Modifier = drawBehind {
     }
 }
 
-@Composable fun Timeline(st: Store, car: Car, onEdit: (Entry) -> Unit) {
-    val list = chrono(st.entries.filter { it.carId == car.id && !it.del }).reversed()
+@Composable fun Timeline(st: Store, car: Car, onEdit: (Entry) -> Unit, onOpenReminders: () -> Unit, onOpenReview: (Int) -> Unit) {
+    val allEntries = st.entries.toList()
+    val list = chrono(allEntries.filter { it.carId == car.id && !it.del }).reversed()
     val cm = consMap(list)
     val mf = remember { SimpleDateFormat("MMMM yyyy", Locale.GERMANY) }
-    val groups = list.groupBy { mf.format(java.util.Date(it.date)) }
+    val groups = list.groupBy { mf.format(Date(it.date)) }
     val sub = MaterialTheme.typography.bodyMedium
     val subCol = MaterialTheme.colorScheme.onSurfaceVariant
+    val km = curKm(car, allEntries)
+    val dueRems = car.reminders.filter { it.enabled }.map { evalReminder(it, km) }
+        .filter { it.urgency == Urgency.OVERDUE || it.urgency == Urgency.DUE_SOON }
+    val autoReviewYear = yearReviewTarget()
+    val autoReview = autoReviewYear?.let { calcYearReview(car, allEntries, it) }
     LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 100.dp)) {
+        if (autoReview != null) {
+            item(key = "year_review") {
+                YearReviewBanner(autoReview, Modifier.padding(start = 12.dp, bottom = 8.dp)) { onOpenReview(autoReview.year) }
+            }
+        }
+        if (dueRems.isNotEmpty()) {
+            item(key = "rem_banner") {
+                ReminderAlertBanner(dueRems, Modifier.padding(start = 12.dp, bottom = 8.dp), onOpenReminders)
+            }
+        }
         if (list.isEmpty()) item { Text("noch keine Einträge ┗( T﹏T )┛", Modifier.padding(32.dp)) }
         groups.forEach { (m, es) ->
             item(key = "m$m") {
@@ -230,7 +277,7 @@ fun Modifier.road(): Modifier = drawBehind {
                             Text(when (e.type) { "fuel" -> car.fuel; "reading" -> "Ablesung"; else -> e.cat }, style = MaterialTheme.typography.titleMedium)
                             when (e.type) {
                                 "fuel" -> {
-                                    Text(kmT + (cm[e.id]?.let { " · ${f(it)} L/100km" } ?: ""), style = sub, color = subCol)
+                                    Text(kmT + (cm[e.id]?.let { " · ${f(it)} L/100km" } ?: if (!e.full) " · Teilbetankung" else ""), style = sub, color = subCol)
                                     Text("${f(e.liters)} L · ${f(e.total / e.liters, 3)} €/L", style = sub, color = subCol)
                                 }
                                 "expense" -> Text(kmT + if (e.note.isNotBlank()) " · ${e.note}" else "", style = sub, color = subCol)
@@ -294,24 +341,29 @@ fun Modifier.road(): Modifier = drawBehind {
     }
 }
 
-@Composable fun StatsScreen(st: Store, car: Car) {
-    val s = calc(car, st.entries.toList())
+@Composable fun StatsScreen(st: Store, car: Car, onOpenReview: (Int) -> Unit) {
+    val allEntries = st.entries.toList()
+    val s = calc(car, allEntries)
     var m by remember { mutableStateOf("cons") }
     val data = when (m) { "cons" -> s.cons; "ppl" -> s.ppl; "cost" -> s.monthly; else -> s.kms }
     val (unit, title) = when (m) { "cons" -> "L/100km" to "Verbrauch"; "ppl" -> "€/L" to "Literpreis"; "cost" -> "€" to "Kosten pro Monat"; else -> "km" to "Kilometerstand" }
     fun n(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "-"
     val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
+    val autoReview = yearReviewTarget()?.let { calcYearReview(car, allEntries, it) }
     val cards = listOf(
         Triple("Ø Verbrauch", n(s.avg, "L/100km"), "cons"),
         Triple("Letzter Verbrauch", n(s.cons.lastOrNull()?.second, "L/100km"), "cons"),
         Triple("Ø Literpreis", n(s.ppl.map { it.second }.average().takeIf { !it.isNaN() }, "€/L", 3), "ppl"),
         Triple("Kosten gesamt", n(s.total, "€"), "cost"),
         Triple("Kosten pro km", n(s.perKm, "€"), "cost"),
-        Triple("Kilometerstand", "${f(curKm(car, st.entries.toList()).toDouble(), 0)} km", "km"),
+        Triple("Kilometerstand", "${f(curKm(car, allEntries).toDouble(), 0)} km", "km"),
         Triple("Gesamtstrecke", "${f(s.dist.toDouble(), 0)} km", "km"),
         Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-", "km"),
         Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days, "km"))
     LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (autoReview != null) {
+            item { YearReviewBanner(autoReview, Modifier) { onOpenReview(autoReview.year) } }
+        }
         item {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -357,8 +409,9 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
     var lit by remember { mutableStateOf(if (edit != null && edit.liters > 0) f(edit.liters) else "") }
     var tot by remember { mutableStateOf(if (edit != null && edit.total > 0) f(edit.total) else "") }
     var ppl by remember { mutableStateOf("") }
-    var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: "Reifen") }
+    var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: EXPENSE_CATS[0]) }
     var note by remember { mutableStateOf(edit?.note ?: "") }
+    var full by remember { mutableStateOf(edit?.full ?: true) }
     var uri by remember { mutableStateOf<Uri?>(null) }
     var date by remember { mutableLongStateOf(edit?.date ?: System.currentTimeMillis()) }
     var pickDate by remember { mutableStateOf(false) }
@@ -411,13 +464,22 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                         Field(lit, "Getankt (Liter)") { lit = it }
                         Field(tot, "Gesamtpreis (€)") { tot = it }
                         Field(ppl, "Literpreis (€)", last = true) { ppl = it }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { view.hap(); full = !full }.heightIn(min = 56.dp).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Voll getankt", style = MaterialTheme.typography.titleMedium)
+                                Text(if (full) "Tank wurde bis Stopp der Zapfpistole gefüllt." else "Teilbetankung: Verbrauch wird erst ab nächster Volltankung berechnet.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(full, { view.hap(); full = it })
+                        }
                         Text(
                             fuel?.takeIf { it.first > 0 }?.let { "= ${f(it.second / it.first, 3)} €/L · ${f(it.first)} L · ${f(it.second)} €" } ?: "Zwei der drei Werte genügen.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (ty == 2) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Reifen", "Reparatur", "Ölwechsel", "Sonstiges").forEach { c -> FilterChip(cat == c, { view.hap(); cat = c }, { Text(c) }, Modifier.height(48.dp)) }
+                            EXPENSE_CATS.forEach { c -> FilterChip(cat == c, { view.hap(); cat = c }, { Text(c) }, Modifier.height(48.dp)) }
                         }
                         Field(tot, "Kosten (€)") { tot = it }
                         Field(note, "Notiz", text = true, last = true) { note = it }
@@ -426,12 +488,18 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
             }
             Button({
                 val base = edit ?: Entry(carId = car.id, type = "fuel", km = 0)
-                st.upsert(base.copy(
+                val saved = base.copy(
                     type = listOf("fuel", "reading", "expense")[type], date = date, km = k!!,
                     liters = if (type == 0) fuel!!.first else 0.0,
                     total = when (type) { 0 -> fuel!!.second; 2 -> t!!; else -> 0.0 },
-                    cat = if (type == 2) cat else "", note = if (type == 2) note else ""))
-                if (k > car.km) st.upsert(car.copy(km = k))
+                    cat = if (type == 2) cat else "", note = if (type == 2) note else "",
+                    full = if (type == 0) full else true)
+                st.upsert(saved)
+                var nextCar = if (k > car.km) car.copy(km = k) else car
+                val remUpdated = applyExpenseToReminders(nextCar, saved)
+                if (remUpdated != null) nextCar = remUpdated
+                if (nextCar != car) st.upsert(nextCar)
+                ReminderNotifier.checkAndNotify(ctx, st.cars, st.entries)
                 view.hap(1); st.trySync(scope); close()
             }, Modifier.fillMaxWidth().height(56.dp), enabled = ok) { Text("Speichern") }
             if (edit != null) {
@@ -445,6 +513,224 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
         AlertDialog({ confirmDel = false }, title = { Text("Eintrag löschen?") },
             confirmButton = { TextButton({ view.hap(2); st.upsert(edit.copy(del = true)); st.trySync(scope); confirmDel = false; close() }) { Text("Löschen") } },
             dismissButton = { TextButton({ confirmDel = false }) { Text("Abbrechen") } })
+    }
+}
+
+// ---------- Erinnerungen (TÜV, Ölwechsel & Eigene) ----------
+@Composable fun ReminderAlertBanner(items: List<ReminderStatus>, modifier: Modifier, onClick: () -> Unit) {
+    val hasOverdue = items.any { it.urgency == Urgency.OVERDUE }
+    val bg = if (hasOverdue) MaterialTheme.colorScheme.errorContainer else Color(0xFFFF9800).copy(alpha = .18f)
+    val fg = if (hasOverdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+    Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = bg) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.NotificationsActive, null, tint = if (hasOverdue) MaterialTheme.colorScheme.error else OR)
+            Column(Modifier.weight(1f)) {
+                Text(if (hasOverdue) "Fällige Erinnerungen" else "Bald fällig", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
+                items.forEach { st ->
+                    Text("${st.reminder.title}: ${reminderSummary(st)}", style = MaterialTheme.typography.bodySmall, color = fg)
+                }
+            }
+        }
+    }
+}
+
+@Composable fun RemindersSheet(st: Store, car: Car, scope: CoroutineScope, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val km = curKm(car, st.entries)
+    var editing by remember { mutableStateOf<Reminder?>(null) }
+    var isNew by remember { mutableStateOf(false) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) ReminderNotifier.checkAndNotify(ctx, st.cars, st.entries)
+    }
+    fun saveReminders(newList: List<Reminder>) {
+        st.upsert(car.copy(reminders = newList))
+        if (Build.VERSION.SDK_INT >= 33 && !ReminderNotifier.hasPermission(ctx) && newList.any { it.enabled }) {
+            permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            ReminderNotifier.checkAndNotify(ctx, st.cars, st.entries)
+        }
+        st.trySync(scope)
+    }
+    val hasTuv = car.reminders.any { it.kind == "tuv" }
+    val hasOil = car.reminders.any { it.kind == "oil" }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(close, sheetState = sheetState) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Erinnerungen · ${car.name}", style = MaterialTheme.typography.titleLarge)
+            Text("Aktueller Stand: ${f(km.toDouble(), 0)} km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!hasTuv) {
+                    FilledTonalButton({
+                        view.hap()
+                        val lastTuv = st.entries.filter { it.carId == car.id && !it.del && it.type == "expense" && it.cat.equals("TÜV", true) }
+                            .maxByOrNull { it.date }
+                        editing = defaultTuvReminder(lastTuv?.date ?: System.currentTimeMillis(), lastTuv?.km ?: km)
+                        isNew = true
+                    }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("TÜV (alle 2 Jahre)") }
+                }
+                if (!hasOil) {
+                    FilledTonalButton({
+                        view.hap()
+                        val lastOil = st.entries.filter { it.carId == car.id && !it.del && it.type == "expense" && it.cat.equals("Ölwechsel", true) }
+                            .maxByOrNull { it.date }
+                        editing = defaultOilReminder(lastOil?.date ?: System.currentTimeMillis(), lastOil?.km ?: km)
+                        isNew = true
+                    }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Ölwechsel") }
+                }
+                OutlinedButton({
+                    view.hap()
+                    editing = Reminder(kind = "custom", title = "", months = 12, kmInterval = 0, lastDate = System.currentTimeMillis(), lastKm = km)
+                    isNew = true
+                }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Eigene") }
+            }
+            if (car.reminders.isEmpty()) {
+                Text("Noch keine Erinnerungen eingerichtet. Wähle oben z. B. TÜV oder Ölwechsel.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            car.reminders.forEach { r ->
+                val rs = evalReminder(r, km)
+                val cardCol = when (rs.urgency) {
+                    Urgency.OVERDUE -> MaterialTheme.colorScheme.errorContainer
+                    Urgency.DUE_SOON -> Color(0xFFFF9800).copy(alpha = .18f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f)
+                }
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = cardCol) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                val iv = listOfNotNull(
+                                    r.months.takeIf { it > 0 }?.let { "alle $it Mon." },
+                                    r.kmInterval.takeIf { it > 0 }?.let { "alle ${f(it.toDouble(), 0)} km" }
+                                ).joinToString(" / ")
+                                if (iv.isNotEmpty()) Text(iv, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(r.enabled, { en -> view.hap(); saveReminders(car.reminders.map { if (it.id == r.id) it.copy(enabled = en) else it }) })
+                        }
+                        if (r.enabled) Text(reminderSummary(rs), style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton({
+                                view.hap(1)
+                                saveReminders(car.reminders.map {
+                                    if (it.id == r.id) it.copy(lastDate = System.currentTimeMillis(), lastKm = km) else it
+                                })
+                            }) { Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Erledigt") }
+                            TextButton({ view.hap(); editing = r; isNew = false }) {
+                                Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Bearbeiten")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    editing?.let { rem ->
+        ReminderEditDialog(rem, isNew,
+            dismiss = { editing = null },
+            delete = if (isNew) null else { { saveReminders(car.reminders.filterNot { it.id == rem.id }); editing = null } },
+            save = { updated ->
+                val next = if (isNew) car.reminders + updated else car.reminders.map { if (it.id == updated.id) updated else it }
+                saveReminders(next)
+                editing = null
+            })
+    }
+}
+
+@Composable fun ReminderEditDialog(rem: Reminder, isNew: Boolean, dismiss: () -> Unit, delete: (() -> Unit)?, save: (Reminder) -> Unit) {
+    var title by remember { mutableStateOf(rem.title) }
+    var months by remember { mutableStateOf(if (rem.months > 0) rem.months.toString() else "") }
+    var kmInt by remember { mutableStateOf(if (rem.kmInterval > 0) rem.kmInterval.toString() else "") }
+    var lastDate by remember { mutableLongStateOf(rem.lastDate) }
+    var lastKm by remember { mutableStateOf(if (rem.lastKm > 0 || rem.lastDate > 0L) rem.lastKm.toString() else "") }
+    var pickDate by remember { mutableStateOf(false) }
+    if (pickDate) {
+        val base = if (lastDate > 0L) lastDate else System.currentTimeMillis()
+        val lc = Calendar.getInstance().apply { timeInMillis = base }
+        val init = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(lc.get(Calendar.YEAR), lc.get(Calendar.MONTH), lc.get(Calendar.DAY_OF_MONTH)) }.timeInMillis
+        val ds = rememberDatePickerState(initialSelectedDateMillis = init)
+        DatePickerDialog({ pickDate = false },
+            confirmButton = { TextButton({
+                ds.selectedDateMillis?.let { u ->
+                    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = u }
+                    lastDate = Calendar.getInstance().apply { set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH)) }.timeInMillis
+                }
+                pickDate = false
+            }) { Text("OK") } },
+            dismissButton = { TextButton({ pickDate = false }) { Text("Abbrechen") } }) { DatePicker(ds) }
+    }
+    val mVal = months.toIntOrNull() ?: 0
+    val kVal = kmInt.toIntOrNull() ?: 0
+    val valid = title.isNotBlank() && (mVal > 0 || kVal > 0)
+    AlertDialog(dismiss, title = { Text(if (isNew) "Erinnerung anlegen" else "Erinnerung bearbeiten") },
+        confirmButton = {
+            TextButton({
+                save(rem.copy(title = title.trim(), months = mVal, kmInterval = kVal, lastDate = lastDate, lastKm = lastKm.toIntOrNull() ?: 0))
+            }, enabled = valid) { Text("Speichern") }
+        },
+        dismissButton = { Row { delete?.let { TextButton(it) { Text("Löschen") } }; TextButton(dismiss) { Text("Abbrechen") } } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field(title, "Bezeichnung (z. B. TÜV, Ölwechsel)", text = true) { title = it }
+                Field(months, "Intervall (Monate, z. B. 24)", false) { months = it }
+                Field(kmInt, "Intervall (km, z. B. 15000)", false) { kmInt = it }
+                OutlinedButton({ pickDate = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp))
+                    Text(if (lastDate > 0L) "Letzter Termin: ${dt(lastDate)}" else "Letztes Datum wählen")
+                }
+                Field(lastKm, "km-Stand beim letzten Mal", false, last = true) { lastKm = it }
+            }
+        })
+}
+
+// ---------- Jahresrückblick (29.12. – 03.01.) ----------
+@Composable fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Celebration, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("Jahresrückblick ${r.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Text(
+                "${f(r.distKm.toDouble(), 0)} km · ${f(r.liters)} L · ${f(r.totalCost)} €" +
+                    (r.avgCons?.let { " · Ø ${f(it)} L/100km" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text("Tippen für alle Details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f))
+        }
+    }
+}
+
+@Composable fun YearReviewDialog(car: Car, all: List<Entry>, year: Int, dismiss: () -> Unit) {
+    val r = calcYearReview(car, all, year)
+    AlertDialog(dismiss,
+        icon = { Icon(Icons.Default.Celebration, null) },
+        title = { Text("Jahresrückblick $year · ${car.name}") },
+        confirmButton = { TextButton(dismiss) { Text("Schließen") } },
+        text = {
+            if (r == null) {
+                Text("Für $year liegen noch keine Einträge für ${car.name} vor.")
+            } else {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReviewRow("Gefahrene Strecke", "${f(r.distKm.toDouble(), 0)} km")
+                    ReviewRow("Tankvorgänge", "${r.refuels}× (${f(r.liters)} L)")
+                    ReviewRow("Ø Verbrauch", r.avgCons?.let { "${f(it)} L/100km" } ?: "-")
+                    ReviewRow("Ø Literpreis", r.avgPpl?.let { "${f(it, 3)} €/L" } ?: "-")
+                    ReviewRow("Spritkosten", "${f(r.fuelCost)} €")
+                    ReviewRow("Sonstige Ausgaben", "${f(r.expenseCost)} €")
+                    ReviewRow("Gesamtkosten", "${f(r.totalCost)} €")
+                    ReviewRow("Kosten pro km", r.costPerKm?.let { "${f(it)} €/km" } ?: "-")
+                    r.topMonth?.let { ReviewRow("Teuerster Monat", it) }
+                    ReviewRow("Einträge gesamt", "${r.entryCount}")
+                }
+            }
+        })
+}
+
+@Composable private fun ReviewRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -465,18 +751,21 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
         })
 }
 
-@Composable fun CarsScreen(st: Store) {
+@Composable fun CarsScreen(st: Store, onReminders: (Car) -> Unit) {
     var edit by remember { mutableStateOf<Car?>(null) }; var new by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(st.cars.filter { !it.del }, key = { it.id }) { c ->
             Surface({ edit = c }, Modifier.fillMaxWidth().animateItem(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Default.DirectionsCar, null, Modifier.size(28.dp), MaterialTheme.colorScheme.primary)
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(c.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${c.fuel} · Tank ${f(c.tank, 0)} L · ${f(c.km.toDouble(), 0)} km", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${c.fuel} · Tank ${f(c.tank, 0)} L · ${f(curKm(c, st.entries).toDouble(), 0)} km", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val rc = c.reminders.count { it.enabled }
+                        if (rc > 0) Text("$rc aktive Erinnerung${if (rc == 1) "" else "en"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
+                    IconButton({ onReminders(c) }) { Icon(Icons.Default.Notifications, "Erinnerungen") }
                 }
             }
         }
@@ -486,7 +775,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
     edit?.let { c -> CarDialog(c, { edit = null }, { st.upsert(c.copy(del = true)); st.trySync(scope); edit = null }) { st.upsert(it); st.trySync(scope); edit = null } }
 }
 
-@Composable fun SettingsScreen(st: Store) {
+@Composable fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     val scope = rememberCoroutineScope(); var pw by remember { mutableStateOf("") }; val view = LocalView.current
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -504,6 +793,16 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                 }, Modifier.fillMaxWidth().height(56.dp)) { Text(if (st.token.isEmpty()) "Anmelden & synchronisieren" else "Jetzt synchronisieren") }
                 if (st.status.isNotEmpty()) Text(st.status, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        if (car != null) {
+            val years = availableReviewYears(car, st.entries.toList())
+            val defaultYear = yearReviewTarget() ?: years.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            OutlinedButton({ view.hap(); onOpenReview(defaultYear) }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Default.Celebration, null); Spacer(Modifier.width(8.dp)); Text("Jahresrückblick $defaultYear anzeigen")
+            }
+            Text("Vom 29.12. bis 03.01. erscheint der Jahresrückblick automatisch im Verlauf und in der Statistik.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

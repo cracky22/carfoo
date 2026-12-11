@@ -1,471 +1,792 @@
 <!doctype html>
 <html lang="de">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width,initial-scale=1"
-  /><title>carfoo</title>
-  <style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>carfoo</title>
+<style>
+  :root {
+    --p: #00838f;
+    --bg: #f2f7f8;
+    --c: #fff;
+    --t: #10212a;
+    --l: #d5e0e3;
+    --warn: #f57c00;
+    --warn-bg: #fff3e0;
+    --err: #c62828;
+    --err-bg: #ffebee;
+  }
+
+  @media (prefers-color-scheme: dark) {
     :root {
-      --p: #00838f;
-      --bg: #f2f7f8;
-      --c: #fff;
-      --t: #10212a;
-      --l: #d5e0e3;
+      --bg: #10171a;
+      --c: #192329;
+      --t: #e3edf0;
+      --l: #2c3a40;
+      --warn-bg: #3b2a14;
+      --err-bg: #3b181b;
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #10171a;
-        --c: #192329;
-        --t: #e3edf0;
-        --l: #2c3a40;
-      }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font: 16px system-ui;
+    background: var(--bg);
+    color: var(--t);
+  }
+
+  header {
+    background: var(--p);
+    color: #fff;
+    padding: 12px 16px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  main {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 16px;
+    display: grid;
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--c);
+    border-radius: 20px;
+    padding: 16px;
+    box-shadow: 0 1px 4px #0002;
+    animation: in 0.35s ease;
+  }
+
+  .card.review {
+    border: 2px solid var(--p);
+    background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--p) 12%, var(--c)));
+  }
+
+  .card.warn {
+    background: var(--warn-bg);
+    border-left: 5px solid var(--warn);
+  }
+
+  .card.err {
+    background: var(--err-bg);
+    border-left: 5px solid var(--err);
+  }
+
+  @keyframes in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
     }
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      font: 16px system-ui;
-      background: var(--bg);
-      color: var(--t);
-    }
-    header {
-      background: var(--p);
-      color: #fff;
-      padding: 12px 16px;
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    main {
-      max-width: 900px;
-      margin: 0 auto;
-      padding: 16px;
-      display: grid;
-      gap: 16px;
-    }
-    .card {
-      background: var(--c);
-      border-radius: 20px;
-      padding: 16px;
-      box-shadow: 0 1px 4px #0002;
-      animation: in 0.35s ease;
-    }
-    @keyframes in {
-      from {
-        opacity: 0;
-        transform: translateY(8px);
-      }
-    }
-    input,
-    select,
-    button {
-      font: inherit;
-      padding: 12px;
-      border-radius: 12px;
-      border: 1px solid var(--l);
-      background: var(--c);
-      color: var(--t);
-      min-height: 48px;
-      margin: 4px 0;
-      width: 100%;
-    }
-    button {
-      background: var(--p);
-      color: #fff;
-      border: 0;
-      cursor: pointer;
-      transition: 0.2s;
-    }
-    button:active {
-      transform: scale(0.97);
-    }
-    header select,
-    header button {
-      width: auto;
-      margin: 0;
-    }
-    .g {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 10px;
-    }
-    .s {
-      border: 2px solid transparent;
-      border-radius: 16px;
-      padding: 12px;
-      background: var(--bg);
-      cursor: pointer;
-      transition: 0.2s;
-    }
-    .s.on {
-      border-color: var(--p);
-    }
-    .s b {
-      display: block;
-      font-size: 1.2em;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    td {
-      padding: 10px 4px;
-      border-bottom: 1px solid var(--l);
-    }
-    .x {
-      background: none;
-      color: #c33;
-      width: auto;
-      min-height: 0;
-      padding: 4px 10px;
-    }
-    canvas {
-      width: 100%;
-      height: 240px;
-    }
-    small {
-      opacity: 0.7;
-    }
-  </style>
-  <div id="app"></div>
-  <script>
-    const $ = (s) => document.querySelector(s),
-      f = (n, d = 2) =>
-        Number(n).toLocaleString("de-DE", {
-          minimumFractionDigits: d,
-          maximumFractionDigits: d,
-        }),
-      dt = (t) => new Date(t).toLocaleDateString("de-DE");
-    let T = localStorage.t || "",
-      D = { cars: [], entries: [] },
-      sel = localStorage.sel || "",
-      met = "cons",
-      selPt = -1;
-    const uid = () =>
-      ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) =>
-        (c ^ ((Math.random() * 16) >> (c / 4))).toString(16),
-      );
-    async function api(p, b, a) {
-      const r = await fetch("api/" + p, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + T,
-        },
-        body: JSON.stringify(b || {}),
-      });
-      if (r.status == 401 && !a) {
-        T = "";
-        localStorage.t = "";
-        draw();
-        throw 0;
-      }
-      if (!r.ok) throw r.status;
-      return r.json();
-    }
-    async function sync(a = {}) {
-      D = await api("sync", { cars: a.cars || [], entries: a.entries || [] });
+  }
+
+  input,
+  select,
+  button {
+    font: inherit;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--l);
+    background: var(--c);
+    color: var(--t);
+    min-height: 48px;
+    margin: 4px 0;
+    width: 100%;
+  }
+
+  button {
+    background: var(--p);
+    color: #fff;
+    border: 0;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  button.sec {
+    background: var(--bg);
+    color: var(--t);
+    border: 1px solid var(--l);
+  }
+
+  button.sm {
+    width: auto;
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 0.9em;
+  }
+
+  header select,
+  header button {
+    width: auto;
+    margin: 0;
+  }
+
+  .g {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+  }
+
+  .s {
+    border: 2px solid transparent;
+    border-radius: 16px;
+    padding: 12px;
+    background: var(--bg);
+    cursor: pointer;
+    transition: 0.2s;
+  }
+
+  .s.on {
+    border-color: var(--p);
+  }
+
+  .s b {
+    display: block;
+    font-size: 1.2em;
+  }
+
+  .row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .rem-item {
+    background: var(--bg);
+    border-radius: 14px;
+    padding: 12px;
+    margin: 8px 0;
+    border-left: 4px solid var(--p);
+  }
+
+  .rem-item.due {
+    border-left-color: var(--warn);
+  }
+
+  .rem-item.over {
+    border-left-color: var(--err);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.8em;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--p) 18%, transparent);
+    color: var(--p);
+  }
+
+  .badge.due {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+
+  .badge.over {
+    background: var(--err-bg);
+    color: var(--err);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  td {
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--l);
+  }
+
+  .x {
+    background: none;
+    color: #c33;
+    width: auto;
+    min-height: 0;
+    padding: 4px 10px;
+  }
+
+  canvas {
+    width: 100%;
+    height: 240px;
+  }
+
+  small {
+    opacity: 0.75;
+  }
+</style>
+<div id="app"></div>
+<script>
+  const $ = (s) => document.querySelector(s),
+    esc = (s) =>
+      String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
+    f = (n, d = 2) =>
+      Number(n).toLocaleString("de-DE", {
+        minimumFractionDigits: d,
+        maximumFractionDigits: d,
+      }),
+    dt = (t) => new Date(t).toLocaleDateString("de-DE"),
+    isoDate = (t) => {
+      const d = new Date(t || Date.now());
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    };
+  let T = localStorage.t || "",
+    D = { cars: [], entries: [] },
+    sel = localStorage.sel || "",
+    met = "cons",
+    selPt = -1,
+    manualReviewYear = null,
+    editingRem = null;
+  const uid = () =>
+    ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) =>
+      (c ^ ((Math.random() * 16) >> (c / 4))).toString(16),
+    );
+  async function api(p, b, a) {
+    const r = await fetch("api/" + p, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + T,
+      },
+      body: JSON.stringify(b || {}),
+    });
+    if (r.status == 401 && !a) {
+      T = "";
+      localStorage.t = "";
       draw();
+      throw 0;
     }
-    async function login() {
-      try {
-        const r = await api(
-          "login",
-          { user: $("#u").value, password: $("#pw").value },
-          1,
-        );
-        T = r.token;
-        localStorage.t = T;
-        await sync();
-      } catch (e) {
-        $("#err").textContent = "Login fehlgeschlagen";
-      }
+    if (!r.ok) throw r.status;
+    return r.json();
+  }
+  async function sync(a = {}) {
+    D = await api("sync", { cars: a.cars || [], entries: a.entries || [] });
+    draw();
+  }
+  async function login() {
+    try {
+      const r = await api(
+        "login",
+        { user: $("#u").value, password: $("#pw").value },
+        1,
+      );
+      T = r.token;
+      localStorage.t = T;
+      await sync();
+    } catch (e) {
+      $("#err").textContent = "Login fehlgeschlagen";
     }
-    const day = (t) => {
-      const d = new Date(t);
-      d.setHours(0, 0, 0, 0);
-      return +d;
-    };
-    // aktueller km-Stand = letzter Eintrag nach angegebenem Datum (nicht car.km)
-    function curKm(car) {
-      const es = D.entries
-        .filter((e) => e.carId == car.id && !e.del)
-        .sort((a, b) => day(a.date) - day(b.date) || a.km - b.km);
-      return es.length ? es[es.length - 1].km : car.km;
-    }
-    function calc() {
-      const es = D.entries
-          .filter((e) => e.carId == sel && !e.del)
-          .sort((a, b) => day(a.date) - day(b.date) || a.km - b.km),
-        fu = es.filter((e) => e.type == "fuel" && e.liters > 0),
-        cons = [],
-        ppl = [];
-      let sl = 0,
-        sd = 0;
-      fu.forEach((e, i) => {
-        ppl.push([e.date, e.total / e.liters]);
-        if (i) {
-          const d = e.km - fu[i - 1].km;
-          if (d > 0) {
-            cons.push([e.date, (e.liters / d) * 100]);
-            sl += e.liters;
-            sd += d;
-          }
+  }
+  const day = (t) => {
+    const d = new Date(t);
+    d.setHours(0, 0, 0, 0);
+    return +d;
+  };
+  const addMonths = (t, m) => {
+    const d = new Date(day(t));
+    d.setMonth(d.getMonth() + m);
+    return +d;
+  };
+  function chronoCarEntries(carId) {
+    return D.entries
+      .filter((e) => e.carId == carId && !e.del)
+      .sort((a, b) => day(a.date) - day(b.date) || a.km - b.km);
+  }
+  // aktueller km-Stand = letzter Eintrag nach angegebenem Datum (nicht car.km)
+  function curKm(car) {
+    const es = chronoCarEntries(car.id);
+    return es.length ? es[es.length - 1].km : car.km;
+  }
+  function fuelSegments(es) {
+    const fu = es.filter((e) => e.type == "fuel" && e.liters > 0);
+    const segs = [];
+    let base = null,
+      acc = 0;
+    fu.forEach((e) => {
+      if (base !== null) acc += e.liters;
+      if (e.full !== false) {
+        if (base !== null) {
+          const d = e.km - base;
+          if (d > 0) segs.push({ e, liters: acc, dist: d });
         }
-      });
-      const m = {};
-      es.filter((e) => e.total > 0).forEach((e) => {
-        const dd = new Date(e.date),
-          k = dd.getFullYear() + "-" + dd.getMonth();
-        m[k] = m[k] || [e.date, 0];
-        m[k][1] += e.total;
-      });
-      const kms = es.map((e) => [e.date, e.km]),
-        tot = es.reduce((a, e) => a + e.total, 0),
-        span = es.length
-          ? Math.max(...es.map((e) => e.km)) - Math.min(...es.map((e) => e.km))
-          : 0;
-      const days = es.length
-          ? Math.max(
-              1,
-              (Math.max(...es.map((e) => e.date)) -
-                Math.min(...es.map((e) => e.date))) /
-                864e5,
-            )
-          : 1,
-        avg = sd ? (sl / sd) * 100 : null,
-        car = D.cars.find((c) => c.id == sel),
-        last = fu[fu.length - 1];
-      let rem = null,
-        re = null;
-      if (avg && last && car && car.tank > 0) {
-        const r = (car.tank / avg) * 100;
-        rem = r - Math.max(0, curKm(car) - last.km);
-        re = rem - r * 0.15;
+        base = e.km;
+        acc = 0;
       }
-      return {
-        cons,
-        ppl,
-        cost: Object.values(m),
-        km: kms,
-        avg,
-        tot,
-        perKm: span > 0 ? tot / span : null,
-        perDay: span / days,
-        rem,
-        refuel: re,
-      };
-    }
-    function draw() {
-      const A = $("#app");
-      if (!T) {
-        A.innerHTML = `<main><div class=card style="max-width:360px;margin:12vh auto"><h2>carfoo</h2><input id=u placeholder=Benutzer><input id=pw type=password placeholder=Passwort><button onclick=login()>Anmelden</button><p id=err></p></div></main>`;
-        return;
-      }
-      const cars = D.cars.filter((c) => !c.del);
-      if (!cars.find((c) => c.id == sel)) sel = cars[0]?.id || "";
-      localStorage.sel = sel;
-      const car = cars.find((c) => c.id == sel);
-      let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;draw()">${cars.map((c) => `<option value=${c.id} ${c.id == sel ? "selected" : ""}>${c.name}</option>`).join("")}</select>${car ? curKm(car) + " km" : ""}<span style=flex:1></span><button onclick="T='';localStorage.t='';draw()">Abmelden</button></header><main>`;
-      h += `<details class=card><summary>Auto hinzufügen</summary><input id=cn placeholder=Name><select id=cf><option>Super E5<option>Super E10<option>Super Plus<option>Diesel<option>LPG</select><input id=ct placeholder="Tankgröße (L)" inputmode=decimal><input id=ck placeholder=Kilometerstand inputmode=numeric><button onclick=addCar()>Speichern</button></details>`;
-      if (car) {
-        const s = calc(),
-          unit = { cons: "L/100km", ppl: "€/L", cost: "€", km: "km" }[met],
-          C = (t, v, k) =>
-            `<div class="s ${met == k ? "on" : ""}" onclick="met='${k}';selPt=-1;draw()"><small>${t}</small><b>${v}</b></div>`,
-          n = (v, u, d = 2) => (v == null ? "–" : f(v, d) + " " + u);
-        const days =
-          s.rem != null && s.perDay > 0
-            ? " · " + dt(Date.now() + (s.rem / s.perDay) * 864e5)
-            : "";
-        h += `<div class=card><div id=sv style="color:var(--p);font-weight:600;min-height:24px"></div><canvas id=cv></canvas><div class=g>${C("Ø Verbrauch", n(s.avg, "L/100km"), "cons")}${C("Ø Literpreis", n(s.ppl.length ? s.ppl.reduce((a, p) => a + p[1], 0) / s.ppl.length : null, "€/L"), "ppl")}${C("Kosten gesamt", n(s.tot, "€"), "cost")}${C("Kosten pro km", n(s.perKm, "€"), "cost")}${C("Nächstes Tanken", s.refuel != null ? "in ~" + f(Math.max(0, s.refuel), 0) + " km" : "–", "km")}${C("Tank leer ca.", s.rem != null ? "in ~" + f(Math.max(0, s.rem), 0) + " km" + days : "–", "km")}</div></div>`;
-        h += `<div class=card><b>Neuer Eintrag</b><select id=et onchange=ef()><option value=fuel>Tanken<option value=reading>Ablesung<option value=expense>Ausgabe</select><input id=ek placeholder="Kilometerstand" inputmode=numeric value=${curKm(car)}><input id=ed type=date value=${new Date().toISOString().slice(0, 10)}><span id=ff><input id=el placeholder="Liter" inputmode=decimal><input id=eg placeholder="Gesamtpreis (€)" inputmode=decimal><input id=ep placeholder="Literpreis (€)" inputmode=decimal><small>Zwei der drei Werte genügen.</small></span><span id=fx hidden><select id=ec><option>Reifen<option>Reparatur<option>Ölwechsel<option>Sonstiges</select><input id=eg2 placeholder="Kosten (€)" inputmode=decimal><input id=en placeholder=Notiz></span><button onclick=addE()>Speichern</button></div>`;
-        h += `<div class=card><table>${D.entries
-          .filter((e) => e.carId == sel && !e.del)
-          .sort((a, b) => b.km - a.km || b.date - a.date)
-          .map(
-            (e) =>
-              `<tr><td>${{ fuel: "⛽", reading: "🔢", expense: "🔧" }[e.type]}</td><td><b>${e.type == "expense" ? e.cat : e.type == "fuel" ? car.fuel : "Ablesung"}</b><br><small>${f(e.km, 0)} km${e.type == "fuel" ? " · " + f(e.liters) + " L · " + f(e.total / e.liters, 3) + " €/L" : ""} ${e.note || ""}</small></td><td style=text-align:right>${e.total ? f(e.total) + " €" : ""}<br><small>${dt(e.date)}</small></td><td><button class=x onclick="del('${e.id}')">✕</button></td></tr>`,
+    });
+    return segs;
+  }
+  function calc() {
+    const es = chronoCarEntries(sel),
+      fu = es.filter((e) => e.type == "fuel" && e.liters > 0),
+      segs = fuelSegments(es),
+      cons = [],
+      consMap = {},
+      ppl = [];
+    fu.forEach((e) => ppl.push([e.date, e.total / e.liters]));
+    let sl = 0,
+      sd = 0;
+    segs.forEach((s) => {
+      const c = (s.liters / s.dist) * 100;
+      cons.push([s.e.date, c]);
+      consMap[s.e.id] = c;
+      sl += s.liters;
+      sd += s.dist;
+    });
+    const m = {};
+    es.filter((e) => e.total > 0).forEach((e) => {
+      const dd = new Date(e.date),
+        k = dd.getFullYear() + "-" + dd.getMonth();
+      m[k] = m[k] || [e.date, 0];
+      m[k][1] += e.total;
+    });
+    const kms = es.map((e) => [e.date, e.km]),
+      tot = es.reduce((a, e) => a + e.total, 0),
+      span = es.length
+        ? Math.max(...es.map((e) => e.km)) - Math.min(...es.map((e) => e.km))
+        : 0;
+    const days = es.length
+        ? Math.max(
+            1,
+            (Math.max(...es.map((e) => e.date)) -
+              Math.min(...es.map((e) => e.date))) /
+              864e5,
           )
-          .join("")}</table></div>`;
-      }
-      A.innerHTML = h + "</main>";
-      if (car) chart();
+        : 1,
+      avg = sd ? (sl / sd) * 100 : null,
+      car = D.cars.find((c) => c.id == sel),
+      li = fu.map((e) => e.full !== false).lastIndexOf(true),
+      last = li >= 0 ? fu[li] : null,
+      extra = fu.slice(li + 1).reduce((a, e) => a + e.liters, 0);
+    let rem = null,
+      re = null;
+    if (avg && last && car && car.tank > 0) {
+      const r = (car.tank / avg) * 100;
+      rem = Math.min(r, r - Math.max(0, curKm(car) - last.km) + (extra / avg) * 100);
+      re = rem - r * 0.15;
     }
-    function ef() {
-      const x = $("#et").value == "expense";
-      $("#ff").hidden = $("#et").value != "fuel";
-      $("#fx").hidden = !x;
-    }
-    const num = (v) => {
-      v = parseFloat(String(v).replace(",", "."));
-      return isNaN(v) ? null : v;
+    return {
+      cons,
+      consMap,
+      ppl,
+      cost: Object.values(m),
+      km: kms,
+      avg,
+      tot,
+      perKm: span > 0 ? tot / span : null,
+      perDay: span / days,
+      rem,
+      refuel: re,
     };
-    function addCar() {
-      if (!$("#cn").value) return;
-      const c = {
-        id: uid(),
-        name: $("#cn").value,
-        fuel: $("#cf").value,
-        tank: num($("#ct").value) || 0,
-        km: parseInt($("#ck").value) || 0,
-        upd: Date.now(),
-        del: false,
-      };
-      sel = c.id;
-      sync({ cars: [c] });
+  }
+  function evalReminder(r, kmNow, now = Date.now()) {
+    const dueDate = r.months > 0 && r.lastDate > 0 ? addMonths(r.lastDate, r.months) : null;
+    const daysLeft = dueDate != null ? Math.round((day(dueDate) - day(now)) / 864e5) : null;
+    const dueKm = r.kmInterval > 0 && (r.lastKm > 0 || r.lastDate > 0) ? r.lastKm + r.kmInterval : null;
+    const kmLeft = dueKm != null ? dueKm - kmNow : null;
+    let urgency = "ok";
+    if (dueDate == null && dueKm == null) urgency = "unset";
+    else if ((daysLeft != null && daysLeft < 0) || (kmLeft != null && kmLeft <= 0)) urgency = "over";
+    else if ((daysLeft != null && daysLeft <= 30) || (kmLeft != null && kmLeft <= 1000)) urgency = "due";
+    const parts = [];
+    if (daysLeft != null) {
+      if (daysLeft < 0) parts.push(`seit ${-daysLeft} ${daysLeft == -1 ? "Tag" : "Tagen"} überfällig (${dt(dueDate)})`);
+      else if (daysLeft == 0) parts.push(`heute fällig (${dt(dueDate)})`);
+      else parts.push(`in ${daysLeft} ${daysLeft == 1 ? "Tag" : "Tagen"} (${dt(dueDate)})`);
     }
-    function addE() {
-      const car = D.cars.find((c) => c.id == sel),
-        t = $("#et").value,
-        km = parseInt($("#ek").value);
-      if (isNaN(km)) return;
-      let l = 0,
-        g = 0;
-      if (t == "fuel") {
-        const a = num($("#el").value),
-          b = num($("#eg").value),
-          p = num($("#ep").value);
-        if (a && b) {
-          l = a;
-          g = b;
-        } else if (a && p) {
-          l = a;
-          g = a * p;
-        } else if (b && p) {
-          l = b / p;
-          g = b;
-        } else return alert("Zwei Werte nötig");
+    if (kmLeft != null) {
+      if (kmLeft <= 0) parts.push(`${f(-kmLeft, 0)} km drüber (bei ${f(dueKm, 0)} km)`);
+      else parts.push(`in ${f(kmLeft, 0)} km (bei ${f(dueKm, 0)} km)`);
+    }
+    return { r, dueDate, daysLeft, dueKm, kmLeft, urgency, text: parts.length ? parts.join(" · ") : "Letzter Termin nicht gesetzt" };
+  }
+  function yearReviewTarget(now = Date.now()) {
+    const d = new Date(now),
+      m = d.getMonth() + 1,
+      dayNum = d.getDate(),
+      y = d.getFullYear();
+    if (m === 12 && dayNum >= 29) return y;
+    if (m === 1 && dayNum <= 3) return y - 1;
+    return null;
+  }
+  function calcYearReview(car, year) {
+    const es = chronoCarEntries(car.id),
+      yes = es.filter((e) => new Date(e.date).getFullYear() === year);
+    if (!yes.length) return null;
+    const prev = es.filter((e) => new Date(e.date).getFullYear() < year);
+    const baseKm = prev.length ? prev[prev.length - 1].km : yes[0].km;
+    const maxKm = Math.max(...yes.map((e) => e.km));
+    const distKm = Math.max(0, maxKm - baseKm);
+    const fu = yes.filter((e) => e.type == "fuel" && e.liters > 0);
+    const liters = fu.reduce((a, e) => a + e.liters, 0);
+    const fuelCost = fu.reduce((a, e) => a + e.total, 0);
+    const expenseCost = yes.filter((e) => e.type == "expense").reduce((a, e) => a + e.total, 0);
+    const totalCost = yes.reduce((a, e) => a + e.total, 0);
+    const ySegs = fuelSegments(es).filter((s) => new Date(s.e.date).getFullYear() === year);
+    const segL = ySegs.reduce((a, s) => a + s.liters, 0);
+    const segD = ySegs.reduce((a, s) => a + s.dist, 0);
+    const avgCons = segD > 0 ? (segL / segD) * 100 : null;
+    const avgPpl = liters > 0 ? fuelCost / liters : null;
+    const costPerKm = distKm > 0 ? totalCost / distKm : null;
+    const mMap = {};
+    yes.filter((e) => e.total > 0).forEach((e) => {
+      const m = new Date(e.date).toLocaleDateString("de-DE", { month: "long" });
+      mMap[m] = (mMap[m] || 0) + e.total;
+    });
+    const topEntry = Object.entries(mMap).sort((a, b) => b[1] - a[1])[0];
+    return {
+      year,
+      distKm,
+      refuels: fu.length,
+      liters,
+      fuelCost,
+      expenseCost,
+      totalCost,
+      avgCons,
+      avgPpl,
+      costPerKm,
+      topMonth: topEntry ? `${topEntry[0]} (${f(topEntry[1])} €)` : null,
+      entryCount: yes.length,
+    };
+  }
+  function draw() {
+    const A = $("#app");
+    if (!T) {
+      A.innerHTML = `<main><div class=card style="max-width:360px;margin:12vh auto"><h2>carfoo</h2><input id=u placeholder=Benutzer><input id=pw type=password placeholder=Passwort><button onclick=login()>Anmelden</button><p id=err></p></div></main>`;
+      return;
+    }
+    const cars = D.cars.filter((c) => !c.del);
+    if (!cars.find((c) => c.id == sel)) sel = cars[0]?.id || "";
+    localStorage.sel = sel;
+    const car = cars.find((c) => c.id == sel);
+    const autoYear = yearReviewTarget();
+    const activeReviewYear = autoYear || manualReviewYear;
+    let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;editingRem=null;draw()">${cars.map((c) => `<option value=${esc(c.id)} ${c.id == sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>${car ? f(curKm(car), 0) + " km" : ""}<span style=flex:1></span>${car ? `<button class=sm onclick="toggleReview()">Rückblick</button>` : ""}<button onclick="T='';localStorage.t='';draw()">Abmelden</button></header><main>`;
+    if (car && activeReviewYear) {
+      const rv = calcYearReview(car, activeReviewYear);
+      h += `<div class="card review"><div class=row style="justify-content:space-between"><h3 style="margin:0">✨ Jahresrückblick ${activeReviewYear} · ${esc(car.name)}</h3>${!autoYear ? `<button class="sm sec" onclick="manualReviewYear=null;draw()">Schließen</button>` : ""}</div>${rv ? `<div class=g style="margin-top:10px">
+        <div class=s><small>Gefahren</small><b>${f(rv.distKm, 0)} km</b></div>
+        <div class=s><small>Getankt</small><b>${rv.refuels}× · ${f(rv.liters)} L</b></div>
+        <div class=s><small>Ø Verbrauch</small><b>${rv.avgCons != null ? f(rv.avgCons) + " L/100km" : "–"}</b></div>
+        <div class=s><small>Ø Literpreis</small><b>${rv.avgPpl != null ? f(rv.avgPpl, 3) + " €/L" : "–"}</b></div>
+        <div class=s><small>Spritkosten</small><b>${f(rv.fuelCost)} €</b></div>
+        <div class=s><small>Ausgaben</small><b>${f(rv.expenseCost)} €</b></div>
+        <div class=s><small>Gesamtkosten</small><b>${f(rv.totalCost)} €</b></div>
+        <div class=s><small>Kosten / km</small><b>${rv.costPerKm != null ? f(rv.costPerKm) + " €" : "–"}</b></div>
+      </div>${rv.topMonth ? `<p style="margin:10px 0 0"><small>Teuerster Monat: <b>${esc(rv.topMonth)}</b> · ${rv.entryCount} Einträge insgesamt</small></p>` : ""}` : `<p style="margin:8px 0 0"><small>Für ${activeReviewYear} liegen noch keine Einträge vor.</small></p>`}</div>`;
+    }
+    if (car) {
+      const kmNow = curKm(car);
+      const rems = (car.reminders || []).map((r) => evalReminder(r, kmNow));
+      const alerts = rems.filter((x) => x.r.enabled !== false && (x.urgency == "over" || x.urgency == "due"));
+      if (alerts.length) {
+        const hasOver = alerts.some((x) => x.urgency == "over");
+        h += `<div class="card ${hasOver ? "err" : "warn"}"><b>${hasOver ? "⚠ Fällige Erinnerungen" : "🔔 Bald fällig"}</b>${alerts.map((x) => `<div style="margin-top:4px"><b>${esc(x.r.title)}:</b> ${esc(x.text)}</div>`).join("")}</div>`;
       }
-      if (t == "expense") {
-        g = num($("#eg2").value);
-        if (g == null) return;
-      }
-      const e = {
-        id: uid(),
-        carId: sel,
-        type: t,
-        date: $("#ed").value
-          ? new Date($("#ed").value + "T12:00").getTime()
-          : Date.now(),
-        km,
-        liters: l,
-        total: g,
-        cat: t == "expense" ? $("#ec").value : "",
-        note: t == "expense" ? $("#en").value : "",
-        upd: Date.now(),
-        del: false,
-      };
-      sync({
-        entries: [e],
-        cars: km > car.km ? [{ ...car, km, upd: Date.now() }] : [],
+    }
+    h += `<details class=card><summary>Auto hinzufügen</summary><input id=cn placeholder=Name><select id=cf><option>Super E5<option>Super E10<option>Super Plus<option>Diesel<option>LPG</select><input id=ct placeholder="Tankgröße (L)" inputmode=decimal><input id=ck placeholder=Kilometerstand inputmode=numeric><button onclick=addCar()>Speichern</button></details>`;
+    if (car) {
+      const s = calc(),
+        C = (t, v, k) =>
+          `<div class="s ${met == k ? "on" : ""}" onclick="met='${k}';selPt=-1;draw()"><small>${t}</small><b>${v}</b></div>`,
+        n = (v, u, d = 2) => (v == null ? "–" : f(v, d) + " " + u);
+      const days =
+        s.rem != null && s.perDay > 0
+          ? " · " + dt(Date.now() + (s.rem / s.perDay) * 864e5)
+          : "";
+      h += `<div class=card><div id=sv style="color:var(--p);font-weight:600;min-height:24px"></div><canvas id=cv></canvas><div class=g>${C("Ø Verbrauch", n(s.avg, "L/100km"), "cons")}${C("Ø Literpreis", n(s.ppl.length ? s.ppl.reduce((a, p) => a + p[1], 0) / s.ppl.length : null, "€/L", 3), "ppl")}${C("Kosten gesamt", n(s.tot, "€"), "cost")}${C("Kosten pro km", n(s.perKm, "€"), "cost")}${C("Nächstes Tanken", s.refuel != null ? "in ~" + f(Math.max(0, s.refuel), 0) + " km" : "–", "km")}${C("Tank leer ca.", s.rem != null ? "in ~" + f(Math.max(0, s.rem), 0) + " km" + days : "–", "km")}</div></div>`;
+      const rems = car.reminders || [];
+      const kmNow = curKm(car);
+      const hasTuv = rems.some((r) => r.kind == "tuv");
+      const hasOil = rems.some((r) => r.kind == "oil");
+      h += `<div class=card><div class=row style="justify-content:space-between"><b>Erinnerungen</b><div class=row>${!hasTuv ? `<button class="sm sec" onclick="presetRem('tuv')">+ TÜV (2 J.)</button>` : ""}${!hasOil ? `<button class="sm sec" onclick="presetRem('oil')">+ Ölwechsel</button>` : ""}<button class="sm sec" onclick="presetRem('custom')">+ Eigene</button></div></div>`;
+      if (!rems.length) h += `<p style="margin:8px 0 0"><small>Noch keine Erinnerungen eingerichtet (z. B. TÜV alle 2 Jahre oder Ölwechsel).</small></p>`;
+      rems.forEach((r) => {
+        const st = evalReminder(r, kmNow);
+        const cls = r.enabled === false ? "" : st.urgency == "over" ? "over" : st.urgency == "due" ? "due" : "";
+        const badgeLabel = r.enabled === false ? "Aus" : st.urgency == "over" ? "Überfällig" : st.urgency == "due" ? "Bald fällig" : st.urgency == "unset" ? "Offen" : "OK";
+        const iv = [r.months > 0 ? `alle ${r.months} Mon.` : "", r.kmInterval > 0 ? `alle ${f(r.kmInterval, 0)} km` : ""].filter(Boolean).join(" / ");
+        h += `<div class="rem-item ${cls}"><div class=row style="justify-content:space-between"><div><b>${esc(r.title)}</b> <span class="badge ${cls}">${badgeLabel}</span>${iv ? ` <small>(${iv})</small>` : ""}<br><small>${r.enabled === false ? "Deaktiviert" : esc(st.text)}</small></div><div class=row><button class="sm sec" onclick="doneRem('${esc(r.id)}')">Erledigt</button><button class="sm sec" onclick="toggleRem('${esc(r.id)}')">${r.enabled === false ? "An" : "Aus"}</button><button class="sm sec" onclick="startEditRem('${esc(r.id)}')">Bearbeiten</button><button class=x onclick="delRem('${esc(r.id)}')">✕</button></div></div></div>`;
       });
-    }
-    function del(id) {
-      const e = D.entries.find((e) => e.id == id);
-      if (confirm("Löschen?"))
-        sync({ entries: [{ ...e, del: true, upd: Date.now() }] });
-    }
-    function chart() {
-      const cv = $("#cv"),
-        pts = calc()[met],
-        u = { cons: "L/100km", ppl: "€/L", cost: "€", km: "km" }[met];
-      const r = devicePixelRatio || 1,
-        W = cv.clientWidth,
-        H = cv.clientHeight;
-      cv.width = W * r;
-      cv.height = H * r;
-      const x = cv.getContext("2d");
-      x.scale(r, r);
-      if (pts.length < 2) {
-        x.fillStyle = "#888";
-        x.fillText("Noch zu wenig Daten", 16, 40);
-        return;
+      if (editingRem) {
+        h += `<div class=rem-item style="margin-top:10px"><b>${editingRem.isNew ? "Neue Erinnerung" : "Erinnerung bearbeiten"}</b><input id=rt placeholder="Titel (z. B. TÜV, Ölwechsel)" value="${esc(editingRem.title)}"><div class=row><input id=rm style="flex:1" placeholder="Intervall (Monate)" inputmode=numeric value="${editingRem.months || ""}"><input id=rk style="flex:1" placeholder="Intervall (km)" inputmode=numeric value="${editingRem.kmInterval || ""}"></div><div class=row><input id=rd style="flex:1" type=date value="${editingRem.lastDate ? isoDate(editingRem.lastDate) : ""}"><input id=rlk style="flex:1" placeholder="Letzter km-Stand" inputmode=numeric value="${editingRem.lastKm || ""}"></div><div class=row><button class=sm onclick="saveRem()">Speichern</button><button class="sm sec" onclick="editingRem=null;draw()">Abbrechen</button></div></div>`;
       }
-      if (selPt < 0 || selPt >= pts.length) selPt = pts.length - 1;
-      const mn = Math.min(...pts.map((p) => p[1])),
-        mx = Math.max(...pts.map((p) => p[1])),
-        rg = mx > mn ? mx - mn : 1,
-        X = (i) => 24 + (i * (W - 48)) / (pts.length - 1),
-        Y = (v) => H - 24 - ((v - mn) / rg) * (H - 48),
-        col = "#00838f";
-      $("#sv").textContent =
-        f(pts[selPt][1]) + " " + u + " · " + dt(pts[selPt][0]);
-      let t0 = null;
-      function fr(ts) {
-        t0 = t0 || ts;
-        const k = Math.min(1, (ts - t0) / 800),
-          e = 1 - Math.pow(1 - k, 3);
-        x.clearRect(0, 0, W, H);
-        x.strokeStyle = "#8884";
-        for (let g = 0; g < 4; g++) {
-          x.beginPath();
-          x.moveTo(0, 24 + (g * (H - 48)) / 3);
-          x.lineTo(W, 24 + (g * (H - 48)) / 3);
-          x.stroke();
+      h += `</div>`;
+      h += `<div class=card><b>Neuer Eintrag</b><select id=et onchange=ef()><option value=fuel>Tanken<option value=reading>Ablesung<option value=expense>Ausgabe</select><input id=ek placeholder="Kilometerstand" inputmode=numeric value=${curKm(car)}><input id=ed type=date value=${isoDate()}><span id=ff><input id=el placeholder="Liter" inputmode=decimal><input id=eg placeholder="Gesamtpreis (€)" inputmode=decimal><input id=ep placeholder="Literpreis (€)" inputmode=decimal><label style=display:flex;gap:8px;align-items:center><input type=checkbox id=ev checked style=width:auto> Voll getankt</label><small>Zwei der drei Werte genügen. Ohne Haken = Teilbetankung: Verbrauch wird erst ab der nächsten Volltankung berechnet.</small></span><span id=fx hidden><select id=ec><option>Reifen<option>Reparatur<option>Ölwechsel<option>TÜV<option>Sonstiges</select><input id=eg2 placeholder="Kosten (€)" inputmode=decimal><input id=en placeholder=Notiz></span><button onclick=addE()>Speichern</button></div>`;
+      h += `<div class=card><table>${D.entries
+        .filter((e) => e.carId == sel && !e.del)
+        .sort((a, b) => day(b.date) - day(a.date) || b.km - a.km)
+        .map(
+          (e) =>
+            `<tr><td>${{ fuel: "⛽", reading: "🔢", expense: "🔧" }[e.type]}</td><td><b>${esc(e.type == "expense" ? e.cat : e.type == "fuel" ? car.fuel : "Ablesung")}</b><br><small>${f(e.km, 0)} km${e.type == "fuel" ? (s.consMap[e.id] != null ? " · " + f(s.consMap[e.id]) + " L/100km" : e.full === false ? " · Teilbetankung" : "") + " · " + f(e.liters) + " L · " + f(e.total / e.liters, 3) + " €/L" : ""} ${esc(e.note || "")}</small></td><td style=text-align:right>${e.total ? f(e.total) + " €" : ""}<br><small>${dt(e.date)}</small></td><td><button class=x onclick="del('${esc(e.id)}')">✕</button></td></tr>`,
+        )
+        .join("")}</table></div>`;
+    }
+    A.innerHTML = h + "</main>";
+    if (car) chart();
+  }
+  function toggleReview() {
+    if (manualReviewYear) {
+      manualReviewYear = null;
+    } else {
+      const car = D.cars.find((c) => c.id == sel);
+      const years = car ? [...new Set(chronoCarEntries(car.id).map((e) => new Date(e.date).getFullYear()))].sort((a, b) => b - a) : [];
+      manualReviewYear = yearReviewTarget() || years[0] || new Date().getFullYear();
+    }
+    draw();
+  }
+  function presetRem(kind) {
+    const car = D.cars.find((c) => c.id == sel);
+    if (!car) return;
+    const km = curKm(car);
+    if (kind == "tuv") editingRem = { id: uid(), kind: "tuv", title: "TÜV", enabled: true, months: 24, kmInterval: 0, lastDate: Date.now(), lastKm: km, isNew: true };
+    else if (kind == "oil") editingRem = { id: uid(), kind: "oil", title: "Ölwechsel", enabled: true, months: 12, kmInterval: 15000, lastDate: Date.now(), lastKm: km, isNew: true };
+    else editingRem = { id: uid(), kind: "custom", title: "", enabled: true, months: 12, kmInterval: 0, lastDate: Date.now(), lastKm: km, isNew: true };
+    draw();
+  }
+  function startEditRem(id) {
+    const car = D.cars.find((c) => c.id == sel);
+    const r = (car?.reminders || []).find((x) => x.id == id);
+    if (!r) return;
+    editingRem = { ...r, isNew: false };
+    draw();
+  }
+  function saveRem() {
+    const car = D.cars.find((c) => c.id == sel);
+    if (!car || !editingRem) return;
+    const title = $("#rt").value.trim();
+    const months = parseInt($("#rm").value) || 0;
+    const kmInterval = parseInt($("#rk").value) || 0;
+    if (!title || (months <= 0 && kmInterval <= 0)) return alert("Titel und mindestens ein Intervall (Monate oder km) angeben.");
+    const lastDate = $("#rd").value ? new Date($("#rd").value + "T12:00").getTime() : 0;
+    const lastKm = parseInt($("#rlk").value) || 0;
+    const next = { id: editingRem.id, kind: editingRem.kind || "custom", title, enabled: editingRem.enabled !== false, months, kmInterval, lastDate, lastKm };
+    const list = car.reminders || [];
+    const rems = editingRem.isNew ? [...list, next] : list.map((x) => (x.id == next.id ? next : x));
+    editingRem = null;
+    sync({ cars: [{ ...car, reminders: rems, upd: Date.now() }] });
+  }
+  function doneRem(id) {
+    const car = D.cars.find((c) => c.id == sel);
+    if (!car) return;
+    const km = curKm(car);
+    const rems = (car.reminders || []).map((x) => (x.id == id ? { ...x, lastDate: Date.now(), lastKm: km } : x));
+    sync({ cars: [{ ...car, reminders: rems, upd: Date.now() }] });
+  }
+  function toggleRem(id) {
+    const car = D.cars.find((c) => c.id == sel);
+    if (!car) return;
+    const rems = (car.reminders || []).map((x) => (x.id == id ? { ...x, enabled: x.enabled === false } : x));
+    sync({ cars: [{ ...car, reminders: rems, upd: Date.now() }] });
+  }
+  function delRem(id) {
+    const car = D.cars.find((c) => c.id == sel);
+    if (!car || !confirm("Erinnerung löschen?")) return;
+    const rems = (car.reminders || []).filter((x) => x.id != id);
+    sync({ cars: [{ ...car, reminders: rems, upd: Date.now() }] });
+  }
+  function ef() {
+    const x = $("#et").value == "expense";
+    $("#ff").hidden = $("#et").value != "fuel";
+    $("#fx").hidden = !x;
+  }
+  const num = (v) => {
+    v = parseFloat(String(v).replace(",", "."));
+    return isNaN(v) ? null : v;
+  };
+  function addCar() {
+    if (!$("#cn").value) return;
+    const c = {
+      id: uid(),
+      name: $("#cn").value,
+      fuel: $("#cf").value,
+      tank: num($("#ct").value) || 0,
+      km: parseInt($("#ck").value) || 0,
+      reminders: [],
+      upd: Date.now(),
+      del: false,
+    };
+    sel = c.id;
+    sync({ cars: [c] });
+  }
+  function addE() {
+    const car = D.cars.find((c) => c.id == sel),
+      t = $("#et").value,
+      km = parseInt($("#ek").value);
+    if (isNaN(km)) return;
+    let l = 0,
+      g = 0;
+    if (t == "fuel") {
+      const a = num($("#el").value),
+        b = num($("#eg").value),
+        p = num($("#ep").value);
+      if (a && b) {
+        l = a;
+        g = b;
+      } else if (a && p) {
+        l = a;
+        g = a * p;
+      } else if (b && p) {
+        l = b / p;
+        g = b;
+      } else return alert("Zwei Werte nötig");
+    }
+    if (t == "expense") {
+      g = num($("#eg2").value);
+      if (g == null) return;
+    }
+    const eDate = $("#ed").value ? new Date($("#ed").value + "T12:00").getTime() : Date.now();
+    const cat = t == "expense" ? $("#ec").value : "";
+    const e = {
+      id: uid(),
+      carId: sel,
+      type: t,
+      date: eDate,
+      km,
+      liters: l,
+      total: g,
+      cat,
+      note: t == "expense" ? $("#en").value : "",
+      full: t == "fuel" ? $("#ev").checked : true,
+      upd: Date.now(),
+      del: false,
+    };
+    let updatedCar = { ...car };
+    let carChanged = false;
+    if (km > car.km) {
+      updatedCar.km = km;
+      carChanged = true;
+    }
+    if (t == "expense" && (car.reminders || []).length) {
+      const cl = cat.toLowerCase();
+      const rems = car.reminders.map((r) => {
+        const match = r.enabled !== false && ((cl == "tüv" && (r.kind == "tuv" || r.title.toLowerCase().includes("tüv"))) || (cl == "ölwechsel" && (r.kind == "oil" || r.title.toLowerCase().includes("öl"))));
+        if (match && (eDate >= (r.lastDate || 0) || km >= (r.lastKm || 0))) {
+          carChanged = true;
+          return { ...r, lastDate: Math.max(r.lastDate || 0, eDate), lastKm: Math.max(r.lastKm || 0, km) };
         }
-        x.save();
+        return r;
+      });
+      if (carChanged) updatedCar.reminders = rems;
+    }
+    if (carChanged) updatedCar.upd = Date.now();
+    sync({
+      entries: [e],
+      cars: carChanged ? [updatedCar] : [],
+    });
+  }
+  function del(id) {
+    const e = D.entries.find((e) => e.id == id);
+    if (confirm("Löschen?"))
+      sync({ entries: [{ ...e, del: true, upd: Date.now() }] });
+  }
+  function chart() {
+    const cv = $("#cv"),
+      pts = calc()[met],
+      u = { cons: "L/100km", ppl: "€/L", cost: "€", km: "km" }[met];
+    const r = devicePixelRatio || 1,
+      W = cv.clientWidth,
+      H = cv.clientHeight;
+    cv.width = W * r;
+    cv.height = H * r;
+    const x = cv.getContext("2d");
+    x.scale(r, r);
+    if (pts.length < 2) {
+      x.fillStyle = "#888";
+      x.fillText("Noch zu wenig Daten", 16, 40);
+      return;
+    }
+    if (selPt < 0 || selPt >= pts.length) selPt = pts.length - 1;
+    const mn = Math.min(...pts.map((p) => p[1])),
+      mx = Math.max(...pts.map((p) => p[1])),
+      rg = mx > mn ? mx - mn : 1,
+      X = (i) => 24 + (i * (W - 48)) / (pts.length - 1),
+      Y = (v) => H - 24 - ((v - mn) / rg) * (H - 48),
+      col = "#00838f";
+    $("#sv").textContent =
+      f(pts[selPt][1]) + " " + u + " · " + dt(pts[selPt][0]);
+    let t0 = null;
+    function fr(ts) {
+      t0 = t0 || ts;
+      const k = Math.min(1, (ts - t0) / 800),
+        e = 1 - Math.pow(1 - k, 3);
+      x.clearRect(0, 0, W, H);
+      x.strokeStyle = "#8884";
+      for (let g = 0; g < 4; g++) {
         x.beginPath();
-        x.rect(0, 0, W * e, H);
-        x.clip();
-        x.beginPath();
-        pts.forEach((p, i) =>
-          i ? x.lineTo(X(i), Y(p[1])) : x.moveTo(X(i), Y(p[1])),
-        );
-        x.strokeStyle = col;
-        x.lineWidth = 3;
-        x.lineJoin = "round";
+        x.moveTo(0, 24 + (g * (H - 48)) / 3);
+        x.lineTo(W, 24 + (g * (H - 48)) / 3);
         x.stroke();
-        x.lineTo(X(pts.length - 1), H);
-        x.lineTo(X(0), H);
-        x.fillStyle = "#00838f26";
-        x.fill();
-        pts.forEach((p, i) => {
-          x.beginPath();
-          x.arc(X(i), Y(p[1]), 4, 0, 7);
-          x.fillStyle = col;
-          x.fill();
-        });
-        x.restore();
+      }
+      x.save();
+      x.beginPath();
+      x.rect(0, 0, W * e, H);
+      x.clip();
+      x.beginPath();
+      pts.forEach((p, i) =>
+        i ? x.lineTo(X(i), Y(p[1])) : x.moveTo(X(i), Y(p[1])),
+      );
+      x.strokeStyle = col;
+      x.lineWidth = 3;
+      x.lineJoin = "round";
+      x.stroke();
+      x.lineTo(X(pts.length - 1), H);
+      x.lineTo(X(0), H);
+      x.fillStyle = "#00838f26";
+      x.fill();
+      pts.forEach((p, i) => {
         x.beginPath();
-        x.arc(X(selPt), Y(pts[selPt][1]), 9, 0, 7);
+        x.arc(X(i), Y(p[1]), 4, 0, 7);
         x.fillStyle = col;
         x.fill();
-        x.beginPath();
-        x.arc(X(selPt), Y(pts[selPt][1]), 4, 0, 7);
-        x.fillStyle = "#fff";
-        x.fill();
-        if (k < 1) requestAnimationFrame(fr);
-      }
-      requestAnimationFrame(fr);
-      const pick = (ev) => {
-        const b = cv.getBoundingClientRect();
-        selPt = Math.max(
-          0,
-          Math.min(
-            pts.length - 1,
-            Math.round(
-              ((ev.clientX - b.left - 24) / (W - 48)) * (pts.length - 1),
-            ),
-          ),
-        );
-        chart2();
-      };
-      cv.onclick = pick;
-      cv.onmousemove = (ev) => ev.buttons && pick(ev);
-      function chart2() {
-        const k = selPt;
-        $("#sv").textContent = f(pts[k][1]) + " " + u + " · " + dt(pts[k][0]);
-        x.clearRect(0, 0, W, H);
-        requestAnimationFrame((ts) => {
-          t0 = ts - 9999;
-          fr(ts);
-        });
-      }
+      });
+      x.restore();
+      x.beginPath();
+      x.arc(X(selPt), Y(pts[selPt][1]), 9, 0, 7);
+      x.fillStyle = col;
+      x.fill();
+      x.beginPath();
+      x.arc(X(selPt), Y(pts[selPt][1]), 4, 0, 7);
+      x.fillStyle = "#fff";
+      x.fill();
+      if (k < 1) requestAnimationFrame(fr);
     }
-    addEventListener("resize", () => T && D.cars.length && chart());
-    T ? sync().catch(() => draw()) : draw();
-  </script>
+    requestAnimationFrame(fr);
+    const pick = (ev) => {
+      const b = cv.getBoundingClientRect();
+      selPt = Math.max(
+        0,
+        Math.min(
+          pts.length - 1,
+          Math.round(
+            ((ev.clientX - b.left - 24) / (W - 48)) * (pts.length - 1),
+          ),
+        ),
+      );
+      chart2();
+    };
+    cv.onclick = pick;
+    cv.onmousemove = (ev) => ev.buttons && pick(ev);
+    function chart2() {
+      const k = selPt;
+      $("#sv").textContent = f(pts[k][1]) + " " + u + " · " + dt(pts[k][0]);
+      x.clearRect(0, 0, W, H);
+      requestAnimationFrame((ts) => {
+        t0 = ts - 9999;
+        fr(ts);
+      });
+    }
+  }
+  addEventListener("resize", () => T && D.cars.length && chart());
+  T ? sync().catch(() => draw()) : draw();
+</script>
 </html>
