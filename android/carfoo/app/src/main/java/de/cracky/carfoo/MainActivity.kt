@@ -230,7 +230,7 @@ fun Modifier.road(): Modifier = drawBehind {
                             Text(when (e.type) { "fuel" -> car.fuel; "reading" -> "Ablesung"; else -> e.cat }, style = MaterialTheme.typography.titleMedium)
                             when (e.type) {
                                 "fuel" -> {
-                                    Text(kmT + (cm[e.id]?.let { " · ${f(it)} L/100km" } ?: ""), style = sub, color = subCol)
+                                    Text(kmT + (cm[e.id]?.let { " · ${f(it)} L/100km" } ?: if (!e.full) " · Teilbetankung" else ""), style = sub, color = subCol)
                                     Text("${f(e.liters)} L · ${f(e.total / e.liters, 3)} €/L", style = sub, color = subCol)
                                 }
                                 "expense" -> Text(kmT + if (e.note.isNotBlank()) " · ${e.note}" else "", style = sub, color = subCol)
@@ -359,6 +359,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
     var ppl by remember { mutableStateOf("") }
     var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: "Reifen") }
     var note by remember { mutableStateOf(edit?.note ?: "") }
+    var full by remember { mutableStateOf(edit?.full ?: true) }
     var uri by remember { mutableStateOf<Uri?>(null) }
     var date by remember { mutableLongStateOf(edit?.date ?: System.currentTimeMillis()) }
     var pickDate by remember { mutableStateOf(false) }
@@ -411,6 +412,15 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                         Field(lit, "Getankt (Liter)") { lit = it }
                         Field(tot, "Gesamtpreis (€)") { tot = it }
                         Field(ppl, "Literpreis (€)", last = true) { ppl = it }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { view.hap(); full = !full }.heightIn(min = 56.dp).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Voll getankt", style = MaterialTheme.typography.titleMedium)
+                                Text(if (full) "Tank wurde bis Stopp der Zapfpistole gefüllt." else "Teilbetankung: Verbrauch wird erst ab nächster Volltankung berechnet.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(full, { view.hap(); full = it })
+                        }
                         Text(
                             fuel?.takeIf { it.first > 0 }?.let { "= ${f(it.second / it.first, 3)} €/L · ${f(it.first)} L · ${f(it.second)} €" } ?: "Zwei der drei Werte genügen.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -430,7 +440,8 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                     type = listOf("fuel", "reading", "expense")[type], date = date, km = k!!,
                     liters = if (type == 0) fuel!!.first else 0.0,
                     total = when (type) { 0 -> fuel!!.second; 2 -> t!!; else -> 0.0 },
-                    cat = if (type == 2) cat else "", note = if (type == 2) note else ""))
+                    cat = if (type == 2) cat else "", note = if (type == 2) note else "",
+                    full = if (type == 0) full else true))
                 if (k > car.km) st.upsert(car.copy(km = k))
                 view.hap(1); st.trySync(scope); close()
             }, Modifier.fillMaxWidth().height(56.dp), enabled = ok) { Text("Speichern") }
