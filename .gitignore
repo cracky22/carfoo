@@ -8,3 +8,4 @@ android/carfoo/local.properties
 # Python
 __pycache__/
 *.py[cod]
+android/carfoo/gradle/gradle-daemon-jvm.properties

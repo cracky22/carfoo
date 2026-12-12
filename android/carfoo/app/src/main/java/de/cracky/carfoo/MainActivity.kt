@@ -2,6 +2,8 @@
 package de.cracky.carfoo
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
     var edit by remember { mutableStateOf<Entry?>(null) }
     var reminderCar by remember { mutableStateOf<Car?>(null) }
     var reviewYear by remember { mutableStateOf<Int?>(null) }
+    var showDebug by remember { mutableStateOf(false) }
     val cars = st.cars.filter { !it.del }
     val car = cars.find { it.id == st.sel } ?: cars.firstOrNull()
     LaunchedEffect(Unit) {
@@ -117,7 +120,7 @@ class MainActivity : ComponentActivity() {
         st.trySync(scope)
     }
     Scaffold(
-        topBar = { if (tab < 2) TopBar(st, cars, car) { car?.let { reminderCar = it } } },
+        topBar = { if (tab < 2) TopBar(st, cars, car, { car?.let { reminderCar = it } }, { showDebug = true }) },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 listOf("Verlauf" to Icons.Default.Timeline, "Statistik" to Icons.Default.BarChart, "Autos" to Icons.Default.DirectionsCar, "Einstellungen" to Icons.Default.Settings)
@@ -165,10 +168,16 @@ class MainActivity : ComponentActivity() {
     if (car != null && reviewYear != null) {
         YearReviewDialog(car, st.entries.toList(), reviewYear!!) { reviewYear = null }
     }
+    if (showDebug) {
+        DebugSheet(st, car, scope) { showDebug = false }
+    }
 }
 
-@Composable fun TopBar(st: Store, cars: List<Car>, car: Car?, onReminders: () -> Unit) {
+@Composable fun TopBar(st: Store, cars: List<Car>, car: Car?, onReminders: () -> Unit, onDebug: () -> Unit) {
+    val view = LocalView.current
     var open by remember { mutableStateOf(false) }
+    var tapCount by remember { mutableIntStateOf(0) }
+    var lastTap by remember { mutableLongStateOf(0L) }
     val km = car?.let { curKm(it, st.entries) } ?: 0
     val alertCount = car?.reminders?.filter { it.enabled }?.count {
         val u = evalReminder(it, km).urgency
@@ -177,15 +186,32 @@ class MainActivity : ComponentActivity() {
     TopAppBar(
         title = {
             Box {
-                Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable {
+                    val now = System.currentTimeMillis()
+                    val next = if (now - lastTap <= 1500L) tapCount + 1 else 1
+                    lastTap = now
+                    if (next >= 10) {
+                        tapCount = 0; open = false; view.hap(1); onDebug()
+                    } else {
+                        tapCount = next; view.hap(); if (next < 4) open = true
+                    }
+                }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text(car?.name ?: "Kein Auto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("${car?.fuel ?: ""} · ${f(km.toDouble(), 0)} km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Default.ArrowDropDown, null)
                 }
-                DropdownMenu(open, { open = false }) {
-                    cars.forEach { c -> DropdownMenuItem({ Text(c.name) }, { st.sel = c.id; st.pref(); open = false }) }
+                DropdownMenu(open, {
+                    open = false
+                    val now = System.currentTimeMillis()
+                    if (now - lastTap <= 1500L) {
+                        tapCount += 1; lastTap = now; view.hap()
+                    } else {
+                        tapCount = 0
+                    }
+                }) {
+                    cars.forEach { c -> DropdownMenuItem({ Text(c.name) }, { tapCount = 0; st.sel = c.id; st.pref(); open = false }) }
                 }
             }
         },
@@ -233,6 +259,7 @@ fun Modifier.road(): Modifier = drawBehind {
     val dueRems = car.reminders.filter { it.enabled }.map { evalReminder(it, km) }
         .filter { it.urgency == Urgency.OVERDUE || it.urgency == Urgency.DUE_SOON }
     val autoReviewYear = yearReviewTarget()
+        ?: if (st.debugForceReview) (availableReviewYears(car, allEntries).firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) else null
     val autoReview = autoReviewYear?.let { calcYearReview(car, allEntries, it) }
     LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 100.dp)) {
         if (autoReview != null) {
@@ -349,7 +376,9 @@ fun Modifier.road(): Modifier = drawBehind {
     val (unit, title) = when (m) { "cons" -> "L/100km" to "Verbrauch"; "ppl" -> "€/L" to "Literpreis"; "cost" -> "€" to "Kosten pro Monat"; else -> "km" to "Kilometerstand" }
     fun n(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "-"
     val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
-    val autoReview = yearReviewTarget()?.let { calcYearReview(car, allEntries, it) }
+    val autoReview = (yearReviewTarget()
+        ?: if (st.debugForceReview) (availableReviewYears(car, allEntries).firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) else null)
+        ?.let { calcYearReview(car, allEntries, it) }
     val cards = listOf(
         Triple("Ø Verbrauch", n(s.avg, "L/100km"), "cons"),
         Triple("Letzter Verbrauch", n(s.cons.lastOrNull()?.second, "L/100km"), "cons"),
@@ -804,5 +833,150 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
             Text("Vom 29.12. bis 03.01. erscheint der Jahresrückblick automatisch im Verlauf und in der Statistik.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+// ---------- Verstecktes Debug-Menü (10x auf Autoauswahl tippen) ----------
+@Composable fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    var pingResult by remember { mutableStateOf("Noch nicht getestet") }
+    var pingBusy by remember { mutableStateOf(false) }
+    var syncBusy by remember { mutableStateOf(false) }
+    var permGranted by remember { mutableStateOf(ReminderNotifier.hasPermission(ctx)) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permGranted = granted
+        if (granted) {
+            ReminderNotifier.sendTestNotification(ctx, car, st.entries)
+            Toast.makeText(ctx, "Test-Benachrichtigung gesendet", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val pi = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull() }
+    val verCode = pi?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong() } ?: 0L
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.GERMANY) }
+    val allEntries = st.entries.toList()
+    val activeCars = st.cars.count { !it.del }
+    val activeEntries = allEntries.count { !it.del }
+    val partialCount = allEntries.count { !it.del && it.type == "fuel" && !it.full }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(close, sheetState = sheetState) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.BugReport, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Debug-Menü", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+
+            // 1. Live-Benachrichtigungen
+            DebugSection("Benachrichtigungen") {
+                DebugRow("Berechtigung", if (permGranted) "Erteilt" else "Fehlt (Android 13+)")
+                DebugRow("Kanal aktiv", if (ReminderNotifier.isChannelEnabled(ctx)) "Ja" else "Deaktiviert")
+                Button({
+                    view.hap(1)
+                    if (Build.VERSION.SDK_INT >= 33 && !ReminderNotifier.hasPermission(ctx)) {
+                        permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        val sent = ReminderNotifier.sendTestNotification(ctx, car, allEntries)
+                        Toast.makeText(ctx, if (sent) "Test-Benachrichtigung gesendet" else "Keine Berechtigung", Toast.LENGTH_SHORT).show()
+                    }
+                }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.NotificationsActive, null); Spacer(Modifier.width(8.dp))
+                    Text("Test-Benachrichtigung jetzt senden")
+                }
+                OutlinedButton({
+                    view.hap()
+                    ReminderNotifier.clearDedup(ctx)
+                    ReminderNotifier.checkAndNotify(ctx, st.cars, allEntries)
+                    Toast.makeText(ctx, "Erinnerungs-Check ausgeführt (Dedup geleert)", Toast.LENGTH_SHORT).show()
+                }, Modifier.fillMaxWidth()) {
+                    Text("Fällige Erinnerungen jetzt prüfen")
+                }
+            }
+
+            // 2. Server & Sync
+            DebugSection("Server & Sync-Status") {
+                DebugRow("Backend aktiv", if (st.useBackend) "Ja" else "Nein")
+                DebugRow("Server-URL", st.url.ifBlank { "-" })
+                DebugRow("Benutzer", st.user.ifBlank { "-" })
+                DebugRow("Token", if (st.token.isNotEmpty()) "Vorhanden (${st.token.take(6)}…)" else "Leer")
+                DebugRow("Letzter Status", st.status.ifBlank { "-" })
+                DebugRow("Letzter HTTP-Code", if (st.lastHttpCode > 0) "${st.lastHttpCode}" else "-")
+                DebugRow("Letzte Latenz", if (st.lastSyncMs > 0) "${st.lastSyncMs} ms" else "-")
+                DebugRow("Letzter Sync", if (st.lastSyncAt > 0) "${dt(st.lastSyncAt)} ${timeFmt.format(Date(st.lastSyncAt))}" else "Noch nie")
+                DebugRow("Ping-Test", pingResult)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({
+                        view.hap(); pingBusy = true; pingResult = "Teste…"
+                        scope.launch { pingResult = st.pingServer(); pingBusy = false }
+                    }, Modifier.weight(1f), enabled = !pingBusy) { Text("Server-Ping") }
+                    Button({
+                        view.hap(); syncBusy = true
+                        scope.launch {
+                            val ok = st.syncNow()
+                            syncBusy = false
+                            view.hap(if (ok) 1 else 2)
+                        }
+                    }, Modifier.weight(1f), enabled = !syncBusy && st.canSync()) { Text("Sync jetzt") }
+                }
+                if (st.token.isNotEmpty()) {
+                    TextButton({
+                        view.hap(); st.token = ""; st.pref(); st.status = "Token lokal gelöscht"
+                    }, Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text("Auth-Token löschen")
+                    }
+                }
+            }
+
+            // 3. Entwicklungsdaten & Optionen
+            DebugSection("Entwicklungsdaten & Optionen") {
+                DebugRow("App-Version", "${pi?.versionName ?: "?"} ($verCode)")
+                DebugRow("Android", "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.MODEL}")
+                DebugRow("Datenbank-Datei", "${st.storageSizeBytes()} Bytes (carfoo.json)")
+                DebugRow("Autos (aktiv / gesamt)", "$activeCars / ${st.cars.size}")
+                DebugRow("Einträge (aktiv / gesamt)", "$activeEntries / ${allEntries.size}")
+                DebugRow("Teilbetankungen", "$partialCount")
+                if (car != null) {
+                    val s = calc(car, allEntries)
+                    val km = curKm(car, allEntries)
+                    DebugRow("Auto-ID", car.id.take(8) + "…")
+                    DebugRow("curKm / Segmente", "$km km / ${s.cons.size}")
+                    DebugRow("Ø / Rest / Tanken", "${s.avg?.let { f(it) } ?: "-"} L · ${s.rem?.let { f(it, 0) } ?: "-"} km · ${s.refuel?.let { f(it, 0) } ?: "-"} km")
+                    DebugRow("Aktive Erinnerungen", "${car.reminders.count { it.enabled }} / ${car.reminders.size}")
+                }
+                DebugRow("Rückblick-Fenster (29.12.–03.01.)", yearReviewTarget()?.toString() ?: "Inaktiv")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Jahresrückblick-Banner simulieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Zeigt das Rückblick-Banner sofort im Verlauf & in der Statistik", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(st.debugForceReview, { view.hap(); st.debugForceReview = it })
+                }
+                OutlinedButton({
+                    view.hap(1)
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("carfoo.json", st.rawJson()))
+                    Toast.makeText(ctx, "JSON in Zwischenablage kopiert", Toast.LENGTH_SHORT).show()
+                }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(8.dp))
+                    Text("JSON-Daten in Zwischenablage kopieren")
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun DebugSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            content()
+        }
+    }
+}
+
+@Composable private fun DebugRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
 }
