@@ -1,0 +1,152 @@
+name: Android Release
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Release quasi erzwingen, auch wenn weniger als 10 Commits seit dem letzten Release vorliegen"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check commits since last release
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          LATEST_TAG=$(git tag --merged HEAD --sort=-v:refname | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | head -n 1)
+          if [ -n "$LATEST_TAG" ]; then
+            COMMITS_SINCE_TAG=$(git rev-list --count "${LATEST_TAG}..HEAD")
+          else
+            COMMITS_SINCE_TAG=$(git rev-list --count HEAD)
+          fi
+
+          echo "Latest release tag: ${LATEST_TAG:-none}"
+          echo "Commits since last release: $COMMITS_SINCE_TAG"
+
+          if [ "$COMMITS_SINCE_TAG" -ge 10 ] || [ "${{ github.event_name == 'workflow_dispatch' && inputs.force }}" = "true" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump Android version
+        id: version
+        if: steps.check.outputs.should_release == 'true'
+        shell: bash
+        run: |
+          python3 - <<'EOF'
+          import os
+          import re
+          from pathlib import Path
+
+          gradle_file = Path("android/carfoo/app/build.gradle.kts")
+          content = gradle_file.read_text(encoding="utf-8")
+
+          version_match = re.search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', content)
+          if not version_match:
+              raise SystemExit("versionName (x.x.x) not found in android/carfoo/app/build.gradle.kts")
+
+          current_version = version_match.group(1)
+          major, minor, patch = map(int, current_version.split("."))
+          patch += 1
+          if patch >= 10:
+              patch = 0
+              minor += 1
+          if minor >= 10:
+              minor = 0
+              major += 1
+          next_version = f"{major}.{minor}.{patch}"
+
+          content = re.sub(
+              r'(versionName\s*=\s*")\d+\.\d+\.\d+(")',
+              rf'\g<1>{next_version}\g<2>',
+              content,
+              count=1,
+          )
+
+          code_match = re.search(r'versionCode\s*=\s*(\d+)', content)
+          if code_match:
+              next_code = int(code_match.group(1)) + 1
+              content = re.sub(
+                  r'(versionCode\s*=\s*)\d+',
+                  rf'\g<1>{next_code}',
+                  content,
+                  count=1,
+              )
+
+          gradle_file.write_text(content, encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"current_version={current_version}\n")
+              out.write(f"next_version={next_version}\n")
+
+          print(f"Bumped version: {current_version} -> {next_version}")
+          EOF
+
+      - name: Set up JDK 17
+        if: steps.check.outputs.should_release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        if: steps.check.outputs.should_release == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Build Debug APK
+        if: steps.check.outputs.should_release == 'true'
+        working-directory: android/carfoo
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        if: steps.check.outputs.should_release == 'true'
+        run: |
+          cp android/carfoo/app/build/outputs/apk/debug/app-debug.apk carfoo.app-debug.apk
+
+      - name: Commit version bump and push tag
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/carfoo/app/build.gradle.kts
+          git commit -m "chore: release Version ${NEXT_VERSION} [skip ci]"
+          git tag "$NEXT_VERSION"
+          git push origin HEAD:master
+          git push origin "$NEXT_VERSION"
+
+      - name: Create GitHub Release
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+        run: |
+          gh release create "$NEXT_VERSION" "carfoo.app-debug.apk" \
+            --title "Version ${NEXT_VERSION}" \
+            --generate-notes
