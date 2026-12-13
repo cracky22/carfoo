@@ -31,6 +31,48 @@ object ReminderNotifier {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    fun isChannelEnabled(ctx: Context): Boolean {
+        ensureChannel(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val ch = nm.getNotificationChannel(CHANNEL_ID) ?: return false
+        return nm.areNotificationsEnabled() && ch.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun clearDedup(ctx: Context) {
+        ctx.getSharedPreferences(PREF_NOTIF, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    fun sendTestNotification(ctx: Context, car: Car?, entries: List<Entry>): Boolean {
+        if (!hasPermission(ctx)) return false
+        ensureChannel(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = PendingIntent.getActivity(
+            ctx, 0, Intent(ctx, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val km = car?.let { curKm(it, entries) } ?: 0
+        val firstRem = car?.reminders?.firstOrNull { it.enabled }?.let { evalReminder(it, km) }
+        val title = if (car != null && firstRem != null) {
+            "Test: ${car.name} · ${firstRem.reminder.title}"
+        } else {
+            "carfoo Test-Benachrichtigung"
+        }
+        val text = if (firstRem != null) {
+            reminderSummary(firstRem)
+        } else {
+            "Live-Test aus dem Debug-Menü · TÜV & Ölwechsel-Benachrichtigungen aktiv"
+        }
+        val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(999999, n)
+        return true
+    }
+
     fun checkAndNotify(ctx: Context, cars: List<Car>, entries: List<Entry>, now: Long = System.currentTimeMillis()) {
         if (!hasPermission(ctx)) return
         ensureChannel(ctx)

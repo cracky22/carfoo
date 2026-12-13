@@ -113,6 +113,10 @@ class Store(ctx: Context) {
     var user by mutableStateOf(sp.getString("user", "")!!)
     var token by mutableStateOf(sp.getString("tok", "")!!)
     var status by mutableStateOf("")
+    var lastSyncAt by mutableLongStateOf(0L)
+    var lastSyncMs by mutableLongStateOf(0L)
+    var lastHttpCode by mutableIntStateOf(0)
+    var debugForceReview by mutableStateOf(false)
 
     init {
         if (file.exists()) runCatching {
@@ -123,16 +127,21 @@ class Store(ctx: Context) {
     }
 
     fun pref() { sp.edit().putString("sel", sel).putBoolean("be", useBackend).putString("url", url).putString("user", user).putString("tok", token).apply() }
+    fun rawJson(): String = JSONObject().put("cars", JSONArray(cars.map { it.js() })).put("entries", JSONArray(entries.map { it.js() })).toString(2)
+    fun storageSizeBytes(): Long = if (file.exists()) file.length() else 0L
     @Synchronized fun save() { file.writeText(JSONObject().put("cars", JSONArray(cars.map { it.js() })).put("entries", JSONArray(entries.map { it.js() })).toString()) }
     fun upsert(c: Car) { val n = c.copy(upd = System.currentTimeMillis()); val i = cars.indexOfFirst { it.id == c.id }; if (i >= 0) cars[i] = n else cars.add(n); save() }
     fun upsert(e: Entry) { val n = e.copy(upd = System.currentTimeMillis()); val i = entries.indexOfFirst { it.id == e.id }; if (i >= 0) entries[i] = n else entries.add(n); save() }
 
     private fun http(path: String, body: JSONObject, auth: Boolean): JSONObject {
+        val t0 = System.currentTimeMillis()
         val c = URL(url.trim().trimEnd('/') + path).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 15000
         c.setRequestProperty("Content-Type", "application/json")
         if (auth) c.setRequestProperty("Authorization", "Bearer $token")
         c.outputStream.use { it.write(body.toString().toByteArray()) }
+        lastHttpCode = c.responseCode
+        lastSyncMs = System.currentTimeMillis() - t0
         if (c.responseCode == 401) { if (auth) { token = ""; pref() }; throw Exception("Login nötig / falsche Daten") }
         if (c.responseCode != 200) throw Exception("HTTP ${c.responseCode}")
         return JSONObject(c.inputStream.bufferedReader().readText())
@@ -147,11 +156,29 @@ class Store(ctx: Context) {
         r.getJSONArray("entries").let { a -> for (i in 0 until a.length()) { val e = a.getJSONObject(i).entry(); val k = entries.indexOfFirst { it.id == e.id }
             if (k < 0) entries.add(e) else if (e.upd > entries[k].upd) entries[k] = e } }
         save()
+        lastSyncAt = System.currentTimeMillis()
     }
 
     /** Sync im IO-Thread; true bei Erfolg */
     suspend fun syncNow(): Boolean = withContext(Dispatchers.IO) {
         try { sync(); status = "Synchronisiert"; true } catch (e: Exception) { status = "Sync-Fehler: ${e.message}"; false }
+    }
+
+    /** Testet Erreichbarkeit des Servers (GET auf Basis-URL) und gibt Status + Latenz zurück. */
+    suspend fun pingServer(): String = withContext(Dispatchers.IO) {
+        val target = url.trim().trimEnd('/') + "/"
+        val t0 = System.currentTimeMillis()
+        try {
+            val c = URL(target).openConnection() as HttpURLConnection
+            c.requestMethod = "GET"; c.connectTimeout = 5000; c.readTimeout = 5000
+            val code = c.responseCode
+            val ms = System.currentTimeMillis() - t0
+            lastHttpCode = code
+            "Erreichbar (HTTP $code, ${ms} ms)"
+        } catch (e: Exception) {
+            val ms = System.currentTimeMillis() - t0
+            "Fehler nach ${ms} ms: ${e.javaClass.simpleName}: ${e.message}"
+        }
     }
 
     fun canSync() = useBackend && token.isNotEmpty()
