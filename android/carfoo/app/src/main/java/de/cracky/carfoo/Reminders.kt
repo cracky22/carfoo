@@ -22,7 +22,9 @@ object ReminderNotifier {
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Erinnerungen (TÜV & Ölwechsel)", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "Benachrichtigt bei fälligem TÜV, Ölwechsel oder eigenen Terminen" }
+                    .apply { 
+                        description = "Benachrichtigt bei fälligem TÜV, Ölwechsel oder eigenen Terminen"
+                    }
             )
         }
     }
@@ -47,7 +49,9 @@ object ReminderNotifier {
         ensureChannel(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val openIntent = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+            ctx, 0, Intent(ctx, MainActivity::class.java).apply { 
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP 
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val km = car?.let { curKm(it, entries) } ?: 0
