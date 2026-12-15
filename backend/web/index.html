@@ -414,8 +414,8 @@
       m = d.getMonth() + 1,
       dayNum = d.getDate(),
       y = d.getFullYear();
-    if (m === 12 && dayNum >= 29) return y;
-    if (m === 1 && dayNum <= 3) return y - 1;
+    if (m === 12 && dayNum >= 20) return y;
+    if (m === 1 && dayNum <= 20) return y - 1;
     return null;
   }
   function calcYearReview(car, year) {

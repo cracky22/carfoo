@@ -943,7 +943,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                     DebugRow("Ø / Rest / Tanken", "${s.avg?.let { f(it) } ?: "-"} L · ${s.rem?.let { f(it, 0) } ?: "-"} km · ${s.refuel?.let { f(it, 0) } ?: "-"} km")
                     DebugRow("Aktive Erinnerungen", "${car.reminders.count { it.enabled }} / ${car.reminders.size}")
                 }
-                DebugRow("Rückblick-Fenster (29.12.–03.01.)", yearReviewTarget()?.toString() ?: "Inaktiv")
+                DebugRow("Rückblick-Fenster (20.12. - 20.01.)", yearReviewTarget()?.toString() ?: "Inaktiv")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Jahresrückblick-Banner simulieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
