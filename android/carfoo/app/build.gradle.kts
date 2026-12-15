@@ -6,12 +6,27 @@ plugins {
 android {
     namespace = "de.cracky.carfoo"
     compileSdk = 34
-    defaultConfig { applicationId = "de.cracky.carfoo"; minSdk = 26; targetSdk = 34; versionCode = 2; versionName = "1.1.4" }
-    buildFeatures { compose = true }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    defaultConfig { 
+        applicationId = "de.cracky.carfoo"; 
+        minSdk = 26; 
+        targetSdk = 34; 
+        versionCode = 2; 
+        versionName = "1.1.4" 
+    }
+
+    buildFeatures { 
+        compose = true 
+    }
+    
+    compileOptions { 
+        sourceCompatibility = JavaVersion.VERSION_17; 
+        targetCompatibility = JavaVersion.VERSION_17 
+    }
 }
 kotlin {
-    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    compilerOptions { 
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
