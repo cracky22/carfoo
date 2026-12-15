@@ -2,12 +2,14 @@ package de.cracky.carfoo
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -16,112 +18,170 @@ import androidx.core.content.ContextCompat
 private const val CHANNEL_ID = "carfoo_reminders"
 private const val PREF_NOTIF = "carfoo_notif"
 
+private const val REQUEST_OPEN_APP = 0
+private const val REQUEST_DAILY_ALARM = 42
+private const val NOTIFICATION_ID_TEST = 999999
+
+/** Nur bei diesen Dringlichkeitsstufen wird eine Benachrichtigung ausgelöst. */
+private val NOTIFY_URGENCIES = setOf(Urgency.OVERDUE, Urgency.DUE_SOON)
+
 object ReminderNotifier {
+
+    // ---------------------------------------------------------------- Setup
+
     fun ensureChannel(ctx: Context) {
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Erinnerungen (TÜV & Ölwechsel)", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { 
-                        description = "Benachrichtigt bei fälligem TÜV, Ölwechsel oder eigenen Terminen"
-                    }
-            )
+        val nm = ctx.notificationManager()
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Erinnerungen (TÜV & Ölwechsel)",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Benachrichtigt bei fälligem TÜV, Ölwechsel oder eigenen Terminen"
         }
+        nm.createNotificationChannel(channel)
     }
 
     fun hasPermission(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun isChannelEnabled(ctx: Context): Boolean {
         ensureChannel(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = nm.getNotificationChannel(CHANNEL_ID) ?: return false
-        return nm.areNotificationsEnabled() && ch.importance != NotificationManager.IMPORTANCE_NONE
+        val nm = ctx.notificationManager()
+        val channel = nm.getNotificationChannel(CHANNEL_ID) ?: return false
+        return nm.areNotificationsEnabled() &&
+            channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     fun clearDedup(ctx: Context) {
-        ctx.getSharedPreferences(PREF_NOTIF, Context.MODE_PRIVATE).edit().clear().apply()
+        ctx.dedupPrefs().edit().clear().apply()
     }
+
+    // ----------------------------------------------------- Test-Benachrichtigung
 
     fun sendTestNotification(ctx: Context, car: Car?, entries: List<Entry>): Boolean {
         if (!hasPermission(ctx)) return false
         ensureChannel(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val openIntent = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java).apply { 
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP 
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val km = car?.let { curKm(it, entries) } ?: 0
-        val firstRem = car?.reminders?.firstOrNull { it.enabled }?.let { evalReminder(it, km) }
-        val title = if (car != null && firstRem != null) {
-            "Test: ${car.name} · ${firstRem.reminder.title}"
-        } else {
-            "carfoo Test-Benachrichtigung"
-        }
-        val text = if (firstRem != null) {
-            reminderSummary(firstRem)
-        } else {
-            "Live-Test aus dem Debug-Menü · TÜV & Ölwechsel-Benachrichtigungen aktiv"
-        }
-        val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(openIntent)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(999999, n)
+
+        val (title, text) = testNotificationContent(car, entries)
+        val notification = buildNotification(ctx, title, text)
+        ctx.notificationManager().notify(NOTIFICATION_ID_TEST, notification)
         return true
     }
 
-    fun checkAndNotify(ctx: Context, cars: List<Car>, entries: List<Entry>, now: Long = System.currentTimeMillis()) {
+    /** Titel und Text der Test-Benachrichtigung; nutzt, falls vorhanden, die erste aktive Erinnerung. */
+    private fun testNotificationContent(car: Car?, entries: List<Entry>): Pair<String, String> {
+        val km = car?.let { curKm(it, entries) } ?: 0
+        val status = car?.reminders
+            ?.firstOrNull { it.enabled }
+            ?.let { evalReminder(it, km) }
+
+        if (car == null || status == null) {
+            return "carfoo Test-Benachrichtigung" to
+                "Live-Test aus dem Debug-Menü · TÜV & Ölwechsel-Benachrichtigungen aktiv"
+        }
+        return "Test: ${car.name} · ${status.reminder.title}" to reminderSummary(status)
+    }
+
+    // ------------------------------------------------- Echte Benachrichtigungen
+
+    fun checkAndNotify(
+        ctx: Context,
+        cars: List<Car>,
+        entries: List<Entry>,
+        now: Long = System.currentTimeMillis()
+    ) {
         if (!hasPermission(ctx)) return
         ensureChannel(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val sp = ctx.getSharedPreferences(PREF_NOTIF, Context.MODE_PRIVATE)
+
+        val nm = ctx.notificationManager()
+        val dedup = ctx.dedupPrefs()
         val today = dayStart(now)
-        val openIntent = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+
         for (car in cars.filter { !it.del }) {
             val km = curKm(car, entries)
-            for (r in car.reminders.filter { it.enabled }) {
-                val st = evalReminder(r, km, now)
-                if (st.urgency != Urgency.OVERDUE && st.urgency != Urgency.DUE_SOON) continue
-                val key = "${r.id}_${st.urgency}"
-                if (sp.getLong(key, 0L) == today) continue
-                val prefix = if (st.urgency == Urgency.OVERDUE) "Überfällig" else "Bald fällig"
-                val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
-                    .setContentTitle("${car.name}: ${r.title} ($prefix)")
-                    .setContentText(reminderSummary(st))
-                    .setContentIntent(openIntent)
-                    .setAutoCancel(true)
-                    .build()
-                nm.notify(r.id.hashCode(), n)
-                sp.edit().putLong(key, today).apply()
+
+            for (reminder in car.reminders.filter { it.enabled }) {
+                val status = evalReminder(reminder, km, now)
+                if (status.urgency !in NOTIFY_URGENCIES) continue
+
+                val key = dedupKey(reminder.id, status.urgency)
+                if (dedup.wasNotifiedOn(key, today)) continue
+
+                val title = "${car.name}: ${reminder.title} (${urgencyLabel(status.urgency)})"
+                val notification = buildNotification(ctx, title, reminderSummary(status))
+                nm.notify(reminder.id.hashCode(), notification)
+
+                dedup.markNotified(key, today)
             }
         }
     }
 
+    private fun urgencyLabel(urgency: Urgency): String =
+        if (urgency == Urgency.OVERDUE) "Überfällig" else "Bald fällig"
+
+    // ------------------------------------------------------------ Scheduling
+
     fun scheduleDaily(ctx: Context) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = PendingIntent.getBroadcast(
-            ctx, 42, Intent(ctx, ReminderReceiver::class.java),
+        val pendingIntent = PendingIntent.getBroadcast(
+            ctx,
+            REQUEST_DAILY_ALARM,
+            Intent(ctx, ReminderReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val firstTrigger = System.currentTimeMillis() + AlarmManager.INTERVAL_HOUR
-        am.setInexactRepeating(AlarmManager.RTC_WAKEUP, firstTrigger, AlarmManager.INTERVAL_DAY, pi)
+        am.setInexactRepeating(
+            AlarmManager.RTC_WAKEUP,
+            firstTrigger,
+            AlarmManager.INTERVAL_DAY,
+            pendingIntent
+        )
     }
+
+    // --------------------------------------------------------------- Helfer
+
+    private fun buildNotification(ctx: Context, title: String, text: String): Notification =
+        NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openAppIntent(ctx))
+            .setAutoCancel(true)
+            .build()
+
+    private fun openAppIntent(ctx: Context): PendingIntent =
+        PendingIntent.getActivity(
+            ctx,
+            REQUEST_OPEN_APP,
+            Intent(ctx, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    private fun dedupKey(reminderId: String, urgency: Urgency) = "${reminderId}_$urgency"
+
+    private fun SharedPreferences.wasNotifiedOn(key: String, day: Long) = getLong(key, 0L) == day
+
+    private fun SharedPreferences.markNotified(key: String, day: Long) {
+        edit().putLong(key, day).apply()
+    }
+
+    private fun Context.notificationManager() =
+        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun Context.dedupPrefs(): SharedPreferences =
+        getSharedPreferences(PREF_NOTIF, Context.MODE_PRIVATE)
 }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val st = Store(context.applicationContext)
-        ReminderNotifier.checkAndNotify(context.applicationContext, st.cars, st.entries)
+        val app = context.applicationContext
+        val store = Store(app)
+        ReminderNotifier.checkAndNotify(app, store.cars, store.entries)
     }
 }
