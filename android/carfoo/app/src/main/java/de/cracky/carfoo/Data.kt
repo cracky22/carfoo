@@ -328,16 +328,16 @@ fun applyExpenseToReminders(car: Car, entry: Entry): Car? {
     return if (changed) car.copy(reminders = updated) else null
 }
 
-// ---------- Jahresrückblick (29.12. – 31.12. und 01.01. – 03.01.) ----------
-/** Gibt das Jahr für den Jahresrückblick zurück, wenn heute zwischen 29.12. und 03.01. liegt, sonst null. */
+// ---------- Jahresrückblick (20.12. – 31.12. und 01.01. – 20.01.) ----------
+/** Gibt das Jahr für den Jahresrückblick zurück, wenn heute zwischen 20.12. und 20.01. liegt, sonst null. */
 fun yearReviewTarget(now: Long = System.currentTimeMillis()): Int? {
     val c = Calendar.getInstance().apply { timeInMillis = now }
     val m = c.get(Calendar.MONTH)
     val d = c.get(Calendar.DAY_OF_MONTH)
     val y = c.get(Calendar.YEAR)
     return when {
-        m == Calendar.DECEMBER && d in 29..31 -> y
-        m == Calendar.JANUARY && d in 1..3 -> y - 1
+        m == Calendar.DECEMBER && d in 20..31 -> y
+        m == Calendar.JANUARY && d in 1..20 -> y - 1
         else -> null
     }
 }
