@@ -712,48 +712,155 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
         })
 }
 
-// ---------- Jahresrückblick (20.12. – 20.01.) ----------
+// ---------- Jahresrückblick  ----------
+private val REVIEW_MONTH_INITIALS = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D")
+
+private fun pctDelta(cur: Double, prev: Double?): Double? =
+    if (prev != null && prev > 0) (cur - prev) / prev * 100 else null
+
+private fun deltaLabel(pct: Double): String =
+    (if (pct > 0) "▲ +" else if (pct < 0) "▼ " else "• ") + f(pct, 0) + " %"
+
 @Composable fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Celebration, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("Jahresrückblick ${r.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    val cs = MaterialTheme.colorScheme
+    val onC = cs.onPrimaryContainer
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(cs.primaryContainer, cs.tertiaryContainer)))
+            .clickable(onClick = onClick)
+            .padding(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(onC.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Celebration, null, tint = onC)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Dein Jahresrückblick", style = MaterialTheme.typography.labelMedium, color = onC.copy(alpha = .75f))
+                    Text("${r.year}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = onC)
+                }
+                Icon(Icons.Default.KeyboardArrowRight, null, tint = onC.copy(alpha = .75f))
             }
-            Text(
-                "${f(r.distKm.toDouble(), 0)} km · ${f(r.liters)} L · ${f(r.totalCost)} €" +
-                    (r.avgCons?.let { " · Ø ${f(it)} L/100km" } ?: ""),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text("Tippen für alle Details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BannerStat("${f(r.distKm.toDouble(), 0)} km", "gefahren", Modifier.weight(1f))
+                BannerStat("${f(r.totalCost, 0)} €", "Gesamtkosten", Modifier.weight(1f))
+                BannerStat(r.avgCons?.let { "${f(it, 1)} L" } ?: "${r.refuels}×", if (r.avgCons != null) "Ø pro 100 km" else "getankt", Modifier.weight(1f))
+            }
         }
     }
 }
 
+@Composable private fun BannerStat(value: String, label: String, modifier: Modifier = Modifier) {
+    val onC = MaterialTheme.colorScheme.onPrimaryContainer
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(onC.copy(alpha = .08f)).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onC, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = onC.copy(alpha = .75f), maxLines = 1)
+    }
+}
+
 @Composable fun YearReviewDialog(car: Car, all: List<Entry>, year: Int, dismiss: () -> Unit) {
-    val r = calcYearReview(car, all, year)
+    var shown by remember { mutableStateOf(year) }
+    val choices = (availableReviewYears(car, all) + year).distinct().sortedDescending()
+    val r = calcYearReview(car, all, shown)
     AlertDialog(dismiss,
         icon = { Icon(Icons.Default.Celebration, null) },
-        title = { Text("Jahresrückblick $year · ${car.name}") },
+        title = { Text("Jahresrückblick $shown") },
         confirmButton = { TextButton(dismiss) { Text("Schließen") } },
         text = {
-            if (r == null) {
-                Text("Für $year liegen noch keine Einträge für ${car.name} vor.")
-            } else {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReviewRow("Gefahrene Strecke", "${f(r.distKm.toDouble(), 0)} km")
-                    ReviewRow("Tankvorgänge", "${r.refuels}× (${f(r.liters)} L)")
-                    ReviewRow("Ø Verbrauch", r.avgCons?.let { "${f(it)} L/100km" } ?: "-")
-                    ReviewRow("Ø Literpreis", r.avgPpl?.let { "${f(it, 3)} €/L" } ?: "-")
-                    ReviewRow("Spritkosten", "${f(r.fuelCost)} €")
-                    ReviewRow("Sonstige Ausgaben", "${f(r.expenseCost)} €")
-                    ReviewRow("Gesamtkosten", "${f(r.totalCost)} €")
-                    ReviewRow("Kosten pro km", r.costPerKm?.let { "${f(it)} €/km" } ?: "-")
-                    r.topMonth?.let { ReviewRow("Teuerster Monat", it) }
-                    ReviewRow("Einträge gesamt", "${r.entryCount}")
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(car.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (choices.size > 1) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choices.forEach { y -> FilterChip(shown == y, { shown = y }, { Text("$y") }) }
+                    }
+                }
+                if (r == null) {
+                    Text("Für $shown liegen noch keine Einträge für ${car.name} vor.")
+                } else {
+                    ReviewHero(r)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReviewTile("Strecke", "${f(r.distKm.toDouble(), 0)} km", pctDelta(r.distKm.toDouble(), r.prevDistKm?.toDouble()), Modifier.weight(1f))
+                        ReviewTile("Tankvorgänge", "${r.refuels}×", null, Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReviewTile("Ø Verbrauch", r.avgCons?.let { "${f(it)} L/100km" } ?: "-", null, Modifier.weight(1f))
+                        ReviewTile("Ø Literpreis", r.avgPpl?.let { "${f(it, 3)} €/L" } ?: "-", null, Modifier.weight(1f))
+                    }
+                    ReviewMonthChart(r.monthlyCosts)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReviewRow("Getankt gesamt", "${f(r.liters)} L")
+                        ReviewRow("Kosten pro km", r.costPerKm?.let { "${f(it)} €/km" } ?: "-")
+                        r.topMonth?.let { ReviewRow("Teuerster Monat", it) }
+                        ReviewRow("Einträge gesamt", "${r.entryCount}")
+                    }
                 }
             }
         })
+}
+
+@Composable private fun ReviewHero(r: YearReview) {
+    val cs = MaterialTheme.colorScheme
+    val onC = cs.onPrimaryContainer
+    val fuelShare = if (r.totalCost > 0) (r.fuelCost / r.totalCost).toFloat().coerceIn(0f, 1f) else 0f
+    Surface(shape = RoundedCornerShape(20.dp), color = cs.primaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Gesamtkosten", style = MaterialTheme.typography.labelMedium, color = onC.copy(alpha = .75f))
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${f(r.totalCost)} €", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = onC)
+                pctDelta(r.totalCost, r.prevTotalCost)?.let {
+                    Text("${deltaLabel(it)} vs. ${r.year - 1}", style = MaterialTheme.typography.labelMedium, color = onC.copy(alpha = .85f), modifier = Modifier.padding(bottom = 5.dp))
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
+                Box(Modifier.weight(fuelShare.coerceAtLeast(.001f)).fillMaxHeight().background(cs.primary))
+                Box(Modifier.weight((1f - fuelShare).coerceAtLeast(.001f)).fillMaxHeight().background(onC.copy(alpha = .25f)))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Sprit ${f(r.fuelCost)} €", style = MaterialTheme.typography.labelSmall, color = onC)
+                Text("Sonstiges ${f(r.expenseCost)} €", style = MaterialTheme.typography.labelSmall, color = onC)
+            }
+        }
+    }
+}
+
+@Composable private fun ReviewTile(label: String, value: String, deltaPct: Double?, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            deltaPct?.let { Text("${deltaLabel(it)} vs. Vorjahr", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+
+@Composable private fun ReviewMonthChart(values: List<Double>) {
+    val max = values.maxOrNull()?.takeIf { it > 0 } ?: return
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Kosten pro Monat", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+            values.forEach { v ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight((v / max).toFloat().coerceIn(.03f, 1f))
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        .background(if (v == max) cs.primary else cs.primary.copy(alpha = .35f))
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            REVIEW_MONTH_INITIALS.forEach {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun ReviewRow(label: String, value: String) {
@@ -830,7 +937,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
             OutlinedButton({ view.hap(); onOpenReview(defaultYear) }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Default.Celebration, null); Spacer(Modifier.width(8.dp)); Text("Jahresrückblick $defaultYear anzeigen")
             }
-            Text("Vom 20.12. bis 20.01. erscheint der Jahresrückblick in Verlauf und  Statistik.",
+            Text("Vom ${yearReviewWindowLabel()} erscheint der Jahresrückblick automatisch in Verlauf und Statistik.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -943,7 +1050,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                     DebugRow("Ø / Rest / Tanken", "${s.avg?.let { f(it) } ?: "-"} L · ${s.rem?.let { f(it, 0) } ?: "-"} km · ${s.refuel?.let { f(it, 0) } ?: "-"} km")
                     DebugRow("Aktive Erinnerungen", "${car.reminders.count { it.enabled }} / ${car.reminders.size}")
                 }
-                DebugRow("Rückblick-Fenster (20.12. - 20.01.)", yearReviewTarget()?.toString() ?: "Inaktiv")
+                DebugRow("Rückblick-Fenster (${yearReviewWindowLabel()})", yearReviewTarget()?.toString() ?: "Inaktiv")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Jahresrückblick-Banner simulieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
