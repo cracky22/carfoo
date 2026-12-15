@@ -712,7 +712,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
         })
 }
 
-// ---------- Jahresrückblick (29.12. – 03.01.) ----------
+// ---------- Jahresrückblick (20.12. – 20.01.) ----------
 @Composable fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -830,7 +830,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
             OutlinedButton({ view.hap(); onOpenReview(defaultYear) }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Default.Celebration, null); Spacer(Modifier.width(8.dp)); Text("Jahresrückblick $defaultYear anzeigen")
             }
-            Text("Vom 29.12. bis 03.01. erscheint der Jahresrückblick automatisch im Verlauf und in der Statistik.",
+            Text("Vom 20.12. bis 20.01. erscheint der Jahresrückblick in Verlauf und  Statistik.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
