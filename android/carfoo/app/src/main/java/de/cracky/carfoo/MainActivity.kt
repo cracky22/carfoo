@@ -153,6 +153,12 @@ private val DarkFallback = darkColorScheme(
     val view = LocalView.current
     val ctx = LocalContext.current
     var refreshing by remember { mutableStateOf(false) }
+    var showSyncBar by remember { mutableStateOf(false) }
+    var syncBarSince by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(st.syncing) {
+        if (st.syncing) { syncBarSince = System.currentTimeMillis(); showSyncBar = true }
+        else { val left = 600 - (System.currentTimeMillis() - syncBarSince); if (left > 0) delay(left); showSyncBar = false }
+    }
     var tab by remember { mutableIntStateOf(if (st.cars.none { !it.del }) 2 else 0) }
     var sheet by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Entry?>(null) }
@@ -184,6 +190,7 @@ private val DarkFallback = darkColorScheme(
             }
         }
     ) { pad ->
+        Box(Modifier.padding(pad)) {
         PullToRefreshBox(refreshing, {
             view.hap()
             if (st.canSync()) {
@@ -196,7 +203,7 @@ private val DarkFallback = darkColorScheme(
                     if (!ok) Toast.makeText(ctx, st.status, Toast.LENGTH_LONG).show()
                 }
             } else Toast.makeText(ctx, "Sync nicht eingerichtet (Einstellungen)", Toast.LENGTH_SHORT).show()
-        }, Modifier.padding(pad)) {
+        }, Modifier.fillMaxSize()) {
             AnimatedContent(tab, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "tab") { t ->
                 when {
                     t == 2 -> CarsScreen(st) { reminderCar = it }
@@ -206,6 +213,10 @@ private val DarkFallback = darkColorScheme(
                     else -> StatsScreen(st, car) { y -> reviewYear = y }
                 }
             }
+        }
+        AnimatedVisibility(showSyncBar, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(250))) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         }
     }
     if (car != null && (sheet || edit != null)) EntrySheet(st, car, scope, edit) { sheet = false; edit = null }
