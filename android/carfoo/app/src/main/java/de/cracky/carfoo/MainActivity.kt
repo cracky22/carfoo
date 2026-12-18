@@ -556,7 +556,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Voll getankt", style = MaterialTheme.typography.titleMedium)
-                                Text(if (full) "Tank wurde bis Stopp der Zapfpistole gefüllt." else "Teilbetankung: Verbrauch wird erst ab nächster Volltankung berechnet.",
+                                Text(if (full) "Tank wurde bis Stopp der Zapfpistole gefüllt." else "Verbrauchsberechnung ab nächster Volltankung",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(full, { view.hap(); full = it })
