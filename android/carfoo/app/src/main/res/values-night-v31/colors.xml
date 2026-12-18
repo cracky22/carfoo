@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="year_review_gradient_start">@android:color/system_accent1_700</color>
-    <color name="year_review_gradient_end">@android:color/system_accent3_700</color>
+    <color name="year_review_gradient_end">@android:color/system_accent2_800</color>
     <color name="year_review_on_gradient">@android:color/system_accent1_100</color>
 </resources>
