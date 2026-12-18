@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -92,11 +93,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable fun Theme(c: @Composable () -> Unit) {
     val cs = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(0x3CA0E8), onPrimary = Color(0x6092B3),
-        background = Color(0x3CA0E8), surface = Color(0x6092B3), surfaceVariant = Color(0x6092B3))
+        primary = Color(0xFF4DD0E1), onPrimary = Color(0xFF00363D),
+        background = Color(0xFF101417), surface = Color(0xFF101417), surfaceVariant = Color(0xFF1D2428))
     else lightColorScheme(
-        primary = Color(0x3CA0E8),
-        background = Color(0x3CA0E8), surface = Color(0x6092B3), surfaceVariant = Color(0x6092B3))
+        primary = Color(0xFF00838F),
+        background = Color(0xFFFAFBFB), surface = Color(0xFFFAFBFB), surfaceVariant = Color(0xFFEEF2F3))
     MaterialTheme(cs, content = c)
 }
 
@@ -722,13 +723,14 @@ private fun deltaLabel(pct: Double): String =
     (if (pct > 0) "▲ +" else if (pct < 0) "▼ " else "• ") + f(pct, 0) + " %"
 
 @Composable fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val onC = cs.onPrimaryContainer
+    val gStart = colorResource(R.color.year_review_gradient_start)
+    val gEnd = colorResource(R.color.year_review_gradient_end)
+    val onC = colorResource(R.color.year_review_on_gradient)
     Box(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(cs.primaryContainer, cs.tertiaryContainer)))
+            .background(Brush.linearGradient(listOf(gStart, gEnd)))
             .clickable(onClick = onClick)
             .padding(18.dp)
     ) {
@@ -753,7 +755,7 @@ private fun deltaLabel(pct: Double): String =
 }
 
 @Composable private fun BannerStat(value: String, label: String, modifier: Modifier = Modifier) {
-    val onC = MaterialTheme.colorScheme.onPrimaryContainer
+    val onC = colorResource(R.color.year_review_on_gradient)
     Column(
         modifier.clip(RoundedCornerShape(14.dp)).background(onC.copy(alpha = .08f)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -937,7 +939,7 @@ private fun deltaLabel(pct: Double): String =
             OutlinedButton({ view.hap(); onOpenReview(defaultYear) }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Default.Celebration, null); Spacer(Modifier.width(8.dp)); Text("Jahresrückblick $defaultYear anzeigen")
             }
-            Text("Vom ${yearReviewWindowLabel()} erscheint der Jahresrückblick automatisch.",
+            Text("Vom ${yearReviewWindowLabel()} erscheint der Jahresrückblick automatisch in Verlauf und Statistik.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
