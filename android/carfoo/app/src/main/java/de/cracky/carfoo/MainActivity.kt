@@ -1096,7 +1096,7 @@ private fun deltaLabel(pct: Double): String =
             }
 
             // 3. Entwicklungsdaten & Optionen
-            DebugSection("Entwicklungsdaten & Optionen") {
+            DebugSection("dev options") {
                 DebugRow("App-Version", "${pi?.versionName ?: "?"} ($verCode)")
                 DebugRow("Android", "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.MODEL}")
                 DebugRow("Datenbank-Datei", "${st.storageSizeBytes()} Bytes (carfoo.json)")
