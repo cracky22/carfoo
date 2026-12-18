@@ -10,8 +10,8 @@ android {
         applicationId = "de.cracky.carfoo"; 
         minSdk = 26; 
         targetSdk = 34; 
-        versionCode = 4; 
-        versionName = "1.1.6" 
+        versionCode = 5; 
+        versionName = "1.1.7" 
     }
 
     buildFeatures { 
