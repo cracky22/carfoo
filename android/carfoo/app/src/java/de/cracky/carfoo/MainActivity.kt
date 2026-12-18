@@ -598,7 +598,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                             .maxByOrNull { it.date }
                         editing = defaultTuvReminder(lastTuv?.date ?: System.currentTimeMillis(), lastTuv?.km ?: km)
                         isNew = true
-                    }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("TÜV (alle 2 Jahre)") }
+                    }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("TÜV") }
                 }
                 if (!hasOil) {
                     FilledTonalButton({
