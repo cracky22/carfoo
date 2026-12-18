@@ -21,6 +21,7 @@ def hp(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200000).hex()
 
 
+MIN_PW = 8
 app = Flask(__name__)
 
 
@@ -78,6 +79,29 @@ def sync():
             for k in ("cars", "entries")
         }
     )
+
+
+@app.post("/api/password")
+def change_password():
+    u = cur_user()
+    if not u:
+        return jsonify(error="auth"), 401
+    j = request.get_json(force=True, silent=True) or {}
+    old, new = j.get("old", ""), j.get("new", "")
+    if not isinstance(old, str) or not isinstance(new, str):
+        return jsonify(error="invalid"), 400
+    if len(new) < MIN_PW:
+        return jsonify(error="too_short", min=MIN_PW), 400
+    c = conn()
+    r = c.execute("select * from users where name=?", (u,)).fetchone()
+    if not r or not hmac.compare_digest(r["pw"], hp(old, r["salt"])):
+        return jsonify(error="wrong_password"), 403
+    salt = secrets.token_hex(16)
+    c.execute("update users set salt=?, pw=? where name=?", (salt, hp(new, salt), u))
+    tok = request.headers.get("Authorization", "")[7:]
+    c.execute("delete from tokens where user=? and token!=?", (u, tok))
+    c.commit()
+    return jsonify(ok=True)
 
 
 if __name__ == "__main__":

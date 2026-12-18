@@ -273,6 +273,21 @@
     D = await api("sync", { cars: a.cars || [], entries: a.entries || [] });
     draw();
   }
+  let pwOpen = false;
+  async function changePw() {
+    const o = $("#pwo").value, n = $("#pwn").value, n2 = $("#pwn2").value, m = $("#pwm");
+    m.style.color = "var(--err)";
+    if (n != n2) return void (m.textContent = "Neue Passwörter stimmen nicht überein");
+    if (n.length < 8) return void (m.textContent = "Mindestens 8 Zeichen (⌐■_■)");
+    try {
+      await api("password", { old: o, new: n }, 1);
+      pwOpen = false;
+      draw();
+      alert("Passwort geändert. Andere Geräte müssen sich neu anmelden, sry (⚆_⚆)");
+    } catch (e) {
+      m.textContent = e == 403 ? "Aktuelles Passwort falsch" : e == 400 ? "Passwort zu kurz" : "Fehler (else)";
+    }
+  }
   async function login() {
     try {
       const r = await api(
@@ -470,7 +485,8 @@
     const car = cars.find((c) => c.id == sel);
     const autoYear = yearReviewTarget();
     const activeReviewYear = autoYear || manualReviewYear;
-    let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;editingRem=null;draw()">${cars.map((c) => `<option value=${esc(c.id)} ${c.id == sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>${car ? f(curKm(car), 0) + " km" : ""}<span style=flex:1></span>${car ? `<button class=sm onclick="toggleReview()">Rückblick</button>` : ""}<button onclick="T='';localStorage.t='';draw()">Abmelden</button></header><main>`;
+    let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;editingRem=null;draw()">${cars.map((c) => `<option value=${esc(c.id)} ${c.id == sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>${car ? f(curKm(car), 0) + " km" : ""}<span style=flex:1></span>${car ? `<button class=sm onclick="toggleReview()">Rückblick</button>` : ""}<button class="sm sec" onclick="pwOpen=!pwOpen;draw()">Passwort</button><button onclick="T='';localStorage.t='';draw()">Abmelden</button></header><main>`;
+    if (pwOpen) h += `<div class=card><b>Passwort ändern</b><input id=pwo type=password placeholder="Aktuelles Passwort" autocomplete=current-password><input id=pwn type=password placeholder="Neues Passwort (min. 8 Zeichen)" autocomplete=new-password><input id=pwn2 type=password placeholder="Neues Passwort wiederholen" autocomplete=new-password><div class=row><button onclick=changePw()>Speichern</button><button class="sm sec" onclick="pwOpen=false;draw()">Abbrechen</button></div><p id=pwm></p></div>`;
     if (car && activeReviewYear) {
       const rv = calcYearReview(car, activeReviewYear);
       h += `<div class="card review"><div class=row style="justify-content:space-between"><h3 style="margin:0">✨ Jahresrückblick ${activeReviewYear} · ${esc(car.name)}</h3>${!autoYear ? `<button class="sm sec" onclick="manualReviewYear=null;draw()">Schließen</button>` : ""}</div>${rv ? `<div class=g style="margin-top:10px">
