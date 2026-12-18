@@ -92,11 +92,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable fun Theme(c: @Composable () -> Unit) {
     val cs = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(0xFF4DD0E1), onPrimary = Color(0xFF00363D),
-        background = Color(0xFF101417), surface = Color(0xFF101417), surfaceVariant = Color(0xFF1D2428))
+        primary = Color(0x3CA0E8), onPrimary = Color(0x6092B3),
+        background = Color(0x3CA0E8), surface = Color(0x6092B3), surfaceVariant = Color(0x6092B3))
     else lightColorScheme(
-        primary = Color(0xFF00838F),
-        background = Color(0xFFFAFBFB), surface = Color(0xFFFAFBFB), surfaceVariant = Color(0xFFEEF2F3))
+        primary = Color(0x3CA0E8),
+        background = Color(0x3CA0E8), surface = Color(0x6092B3), surfaceVariant = Color(0x6092B3))
     MaterialTheme(cs, content = c)
 }
 
