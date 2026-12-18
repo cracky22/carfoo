@@ -113,6 +113,8 @@ class Store(ctx: Context) {
     var user by mutableStateOf(sp.getString("user", "")!!)
     var token by mutableStateOf(sp.getString("tok", "")!!)
     var status by mutableStateOf("")
+    var syncing by mutableStateOf(false)
+    private val running = java.util.concurrent.atomic.AtomicInteger(0)
     var lastSyncAt by mutableLongStateOf(0L)
     var lastSyncMs by mutableLongStateOf(0L)
     var lastHttpCode by mutableIntStateOf(0)
@@ -161,7 +163,9 @@ class Store(ctx: Context) {
 
     /** Sync im IO-Thread; true bei Erfolg */
     suspend fun syncNow(): Boolean = withContext(Dispatchers.IO) {
+        if (running.getAndIncrement() == 0) syncing = true
         try { sync(); status = "Synchronisiert"; true } catch (e: Exception) { status = "Sync-Fehler: ${e.message}"; false }
+        finally { if (running.decrementAndGet() == 0) syncing = false }
     }
 
     /** Testet Erreichbarkeit des Servers (GET auf Basis-URL) und gibt Status + Latenz zurück. */
