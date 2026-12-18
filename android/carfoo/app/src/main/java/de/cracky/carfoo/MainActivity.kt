@@ -674,7 +674,7 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
                 }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Eigene") }
             }
             if (car.reminders.isEmpty()) {
-                Text("Noch keine Erinnerungen eingerichtet. Wähle oben z. B. TÜV oder Ölwechsel.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Noch keine Erinnerungen eingerichtet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             car.reminders.forEach { r ->
                 val rs = evalReminder(r, km)
