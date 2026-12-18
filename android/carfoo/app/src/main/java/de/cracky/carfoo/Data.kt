@@ -314,7 +314,7 @@ fun reminderSummary(st: ReminderStatus): String {
     return if (parts.isEmpty()) "Letzter Termin nicht gesetzt" else parts.joinToString(" · ")
 }
 
-/** Aktualisiert passende aktive Erinnerungen automatisch beim Speichern einer Ausgabe (z. B. TÜV oder Ölwechsel). */
+/** Aktualisiert passende aktive Erinnerungen beim Speichern einer Ausgabe (z. B. TÜV oder Ölwechsel). */
 fun applyExpenseToReminders(car: Car, entry: Entry): Car? {
     if (entry.type != "expense" || car.reminders.isEmpty()) return null
     val cLow = entry.cat.lowercase(Locale.GERMANY)

@@ -940,7 +940,7 @@ private fun deltaLabel(pct: Double): String =
             OutlinedButton({ view.hap(); onOpenReview(defaultYear) }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Default.Celebration, null); Spacer(Modifier.width(8.dp)); Text("Jahresrückblick $defaultYear anzeigen")
             }
-            Text("Vom ${yearReviewWindowLabel()} erscheint der Jahresrückblick automatisch in Verlauf und Statistik.",
+            Text("Vom ${yearReviewWindowLabel()} erscheint der Jahresrückblick.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
