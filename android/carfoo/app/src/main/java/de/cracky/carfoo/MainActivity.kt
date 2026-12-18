@@ -1115,7 +1115,7 @@ private fun deltaLabel(pct: Double): String =
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Jahresrückblick-Banner simulieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("Zeigt das Rückblick-Banner sofort im Verlauf & in der Statistik", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Zeigt das Rückblick-Banner sofort", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(st.debugForceReview, { view.hap(); st.debugForceReview = it })
                 }
@@ -1126,7 +1126,7 @@ private fun deltaLabel(pct: Double): String =
                     Toast.makeText(ctx, "JSON in Zwischenablage kopiert", Toast.LENGTH_SHORT).show()
                 }, Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(8.dp))
-                    Text("JSON-Daten in Zwischenablage kopieren")
+                    Text("JSON-Daten kopieren")
                 }
             }
         }
