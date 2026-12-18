@@ -986,8 +986,8 @@ private fun deltaLabel(pct: Double): String =
                 OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text("Passwort") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp))
                 Button({
                     st.status = "Verbinde…"
-                    scope.launch(Dispatchers.IO) { st.status = try { if (pw.isNotEmpty() || st.token.isEmpty()) st.login(pw); st.sync(); "Verbunden & synchronisiert" } catch (e: Exception) { "Fehler: ${e.message}" } }
-                }, Modifier.fillMaxWidth().height(56.dp)) { Text(if (st.token.isEmpty()) "Anmelden & synchronisieren" else "Jetzt synchronisieren") }
+                    scope.launch(Dispatchers.IO) { st.status = try { if (pw.isNotEmpty() || st.token.isEmpty()) st.login(pw); st.sync(); "Synchronisiert" } catch (e: Exception) { "Fehler: ${e.message}" } }
+                }, Modifier.fillMaxWidth().height(56.dp)) { Text(if (st.token.isEmpty()) "Anmelden" else "Synchronisieren") }
                 if (st.status.isNotEmpty()) Text(st.status, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1049,7 +1049,7 @@ private fun deltaLabel(pct: Double): String =
                     }
                 }, Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.NotificationsActive, null); Spacer(Modifier.width(8.dp))
-                    Text("Test-Benachrichtigung jetzt senden")
+                    Text("Test-Benachrichtigung senden")
                 }
                 OutlinedButton({
                     view.hap()
@@ -1057,7 +1057,7 @@ private fun deltaLabel(pct: Double): String =
                     ReminderNotifier.checkAndNotify(ctx, st.cars, allEntries)
                     Toast.makeText(ctx, "Erinnerungs-Check ausgeführt (Dedup geleert)", Toast.LENGTH_SHORT).show()
                 }, Modifier.fillMaxWidth()) {
-                    Text("Fällige Erinnerungen jetzt prüfen")
+                    Text("Fällige Erinnerungen prüfen")
                 }
             }
 
