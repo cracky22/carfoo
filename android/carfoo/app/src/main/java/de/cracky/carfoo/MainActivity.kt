@@ -759,9 +759,9 @@ fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
         dismissButton = { Row { delete?.let { TextButton(it) { Text("Löschen") } }; TextButton(dismiss) { Text("Abbrechen") } } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field(title, "Bezeichnung (z. B. TÜV, Ölwechsel)", text = true) { title = it }
-                Field(months, "Intervall (Monate, z. B. 24)", false) { months = it }
-                Field(kmInt, "Intervall (km, z. B. 15000)", false) { kmInt = it }
+                Field(title, "Bezeichnung", text = true) { title = it }
+                Field(months, "Intervall (Monate)", false) { months = it }
+                Field(kmInt, "Intervall (km)", false) { kmInt = it }
                 OutlinedButton({ pickDate = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp))
                     Text(if (lastDate > 0L) "Letzter Termin: ${dt(lastDate)}" else "Letztes Datum wählen")
