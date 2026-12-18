@@ -1055,7 +1055,7 @@ private fun deltaLabel(pct: Double): String =
                     view.hap()
                     ReminderNotifier.clearDedup(ctx)
                     ReminderNotifier.checkAndNotify(ctx, st.cars, allEntries)
-                    Toast.makeText(ctx, "Erinnerungs-Check ausgeführt (Dedup geleert)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "checked", Toast.LENGTH_SHORT).show()
                 }, Modifier.fillMaxWidth()) {
                     Text("Fällige Erinnerungen prüfen")
                 }
@@ -1076,7 +1076,7 @@ private fun deltaLabel(pct: Double): String =
                     OutlinedButton({
                         view.hap(); pingBusy = true; pingResult = "Teste…"
                         scope.launch { pingResult = st.pingServer(); pingBusy = false }
-                    }, Modifier.weight(1f), enabled = !pingBusy) { Text("Server-Ping") }
+                    }, Modifier.weight(1f), enabled = !pingBusy) { Text("Ping") }
                     Button({
                         view.hap(); syncBusy = true
                         scope.launch {
@@ -1084,7 +1084,7 @@ private fun deltaLabel(pct: Double): String =
                             syncBusy = false
                             view.hap(if (ok) 1 else 2)
                         }
-                    }, Modifier.weight(1f), enabled = !syncBusy && st.canSync()) { Text("Sync jetzt") }
+                    }, Modifier.weight(1f), enabled = !syncBusy && st.canSync()) { Text("Sync") }
                 }
                 if (st.token.isNotEmpty()) {
                     TextButton({

@@ -81,7 +81,7 @@ object ReminderNotifier {
 
         if (car == null || status == null) {
             return "carfoo Test-Benachrichtigung" to
-                "Live-Test aus dem Debug-Menü · TÜV & Ölwechsel-Benachrichtigungen aktiv"
+                "Live-Test aus dem Debug-Menü"
         }
         return "Test: ${car.name} · ${status.reminder.title}" to reminderSummary(status)
     }
