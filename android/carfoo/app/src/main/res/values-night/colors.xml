@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dunkelmodus-Variante des Jahresrückblick-Verlaufs -->
-    <color name="year_review_gradient_start">#4F378B</color>
-    <color name="year_review_gradient_end">#633B48</color>
-    <color name="year_review_on_gradient">#EADDFF</color>
+    <color name="year_review_gradient_start">#004F58</color>
+    <color name="year_review_gradient_end">#3A4664</color>
+    <color name="year_review_on_gradient">#97F0FF</color>
 </resources>

@@ -2,8 +2,7 @@
 <resources>
     <color name="ic_launcher_background">#00838F</color>
 
-    <!-- Jahresrückblick-Banner: Verlauf (diagonal, Start -> Ende) und Textfarbe darauf -->
-    <color name="year_review_gradient_start">#EADDFF</color>
-    <color name="year_review_gradient_end">#FFD8E4</color>
-    <color name="year_review_on_gradient">#21005D</color>
+    <color name="year_review_gradient_start">#B2EBF2</color>
+    <color name="year_review_gradient_end">#DAE2FF</color>
+    <color name="year_review_on_gradient">#001F23</color>
 </resources>
