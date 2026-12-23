@@ -7,12 +7,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,8 +66,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -72,7 +80,82 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val st = Store(applicationContext)
-        setContent { Theme { App(st) } }
+        setContent {
+            Theme {
+                var showSplash by remember { mutableStateOf(b == null) }
+                Box(Modifier.fillMaxSize()) {
+                    App(st)
+                    if (showSplash) {
+                        SplashOverlay { showSplash = false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val SplashDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+private val SplashAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+
+@Composable
+private fun SplashOverlay(onFinished: () -> Unit) {
+    val scale = remember { Animatable(0.84f) }
+    val iconAlpha = remember { Animatable(1f) }
+    val bgAlpha = remember { Animatable(1f) }
+
+    LaunchedEffect(Unit) {
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 160, easing = SplashDecelerate)
+        )
+        delay(100)
+        kotlinx.coroutines.coroutineScope {
+            launch {
+                scale.animateTo(
+                    targetValue = 2.4f,
+                    animationSpec = tween(durationMillis = 280, easing = SplashAccelerate)
+                )
+            }
+            launch {
+                iconAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 240, easing = SplashAccelerate)
+                )
+            }
+            launch {
+                bgAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 160, easing = SplashAccelerate)
+                )
+            }
+        }
+        onFinished()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background.copy(alpha = bgAlpha.value)),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(108.dp)
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    alpha = iconAlpha.value
+                }
+                .clip(CircleShape)
+                .background(colorResource(R.color.ic_launcher_background)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_fg),
+                contentDescription = "carfoo",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
