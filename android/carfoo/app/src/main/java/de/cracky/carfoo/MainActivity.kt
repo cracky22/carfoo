@@ -1041,6 +1041,11 @@ private fun deltaLabel(pct: Double): String =
     var pingResult by remember { mutableStateOf("Noch nicht getestet") }
     var pingBusy by remember { mutableStateOf(false) }
     var syncBusy by remember { mutableStateOf(false) }
+    var purgeBusy by remember { mutableStateOf(false) }
+    var confirmPurge by remember { mutableStateOf(false) }
+    var showCalDialog by remember { mutableStateOf(false) }
+    var calInput by remember { mutableStateOf("") }
+    var dailyKmInput by remember { mutableStateOf(st.debugDailyKmOverride) }
     var permGranted by remember { mutableStateOf(ReminderNotifier.hasPermission(ctx)) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permGranted = granted
@@ -1055,17 +1060,128 @@ private fun deltaLabel(pct: Double): String =
     val allEntries = st.entries.toList()
     val activeCars = st.cars.count { !it.del }
     val activeEntries = allEntries.count { !it.del }
+    val purgedCars = st.cars.count { it.del }
+    val purgedEntries = allEntries.count { it.del }
     val partialCount = allEntries.count { !it.del && it.type == "fuel" && !it.full }
+    val calVer = st.calVersion
+    val calFactor = if (car != null) remember(car.id, calVer) { st.calFactor(car.id) } else 1.0
+    val calEntryId = if (car != null) remember(car.id, calVer) { st.calEntryId(car.id) } else ""
+    val calReported = if (car != null) remember(car.id, calVer) { st.calReportedKm(car.id) } else 0.0
+    val calAt = if (car != null) remember(car.id, calVer) { st.calAt(car.id) } else 0L
+    val manualDailyKm = st.dailyKmOverrideValue()
+    val analysis = car?.let {
+        analyzeFuel(
+            car = it,
+            all = allEntries,
+            dailyKmOverride = manualDailyKm,
+            calFactor = calFactor,
+            calibratedEntryId = calEntryId,
+            useSmartAvg = st.debugSmartAnalysis
+        )
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(close, sheetState = sheetState) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.BugReport, null, tint = MaterialTheme.colorScheme.primary)
                 Text("Debug-Menü", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
 
-            // 1. Live-Benachrichtigungen
+            // 1. Intelligente Tank-Analyse
+            DebugSection("Intelligente Tank-Analyse") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Nutzerdaten-Analyse aktivieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Gewichtet neuere Verbräuche stärker, nutzt aktuelle km/Tag & kalkuliert eine kleine Reserve ein.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(st.debugSmartAnalysis, { view.hap(); st.setSmartAnalysis(it) })
+                }
+                if (st.debugSmartAnalysis && analysis != null) {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+                    DebugRow("Datenbasis", analysis.confidence)
+                    DebugRow("Ø Verbrauch (gesamt / gew.)", "${analysis.simpleAvg?.let { f(it) } ?: "-"} / ${analysis.smartAvg?.let { f(it) } ?: "-"} L/100km")
+                    analysis.consStdDev?.let { DebugRow("Schwankung (Streuung)", "±${f(it)} L/100km") }
+                    DebugRow("Fahrleistung (${analysis.perDaySource})", "${f(analysis.effectivePerDay, 1)} km/Tag")
+                    DebugRow("Gesamt-Ø / Aktuell", "${f(analysis.overallPerDay, 1)} / ${analysis.recentPerDay?.let { f(it, 1) } ?: "-"} km/Tag")
+                    analysis.typicalFillLiters?.let { DebugRow("Typische Tankmenge", "${f(it, 1)} L") }
+                    if (analysis.reserveLiters != null && analysis.reserveKm != null) {
+                        DebugRow("Reservepuffer", "${f(analysis.reserveLiters, 1)} L (~${f(analysis.reserveKm, 0)} km)")
+                    }
+                    val nextRefuelStr = when (val rf = analysis.refuelNowKm) {
+                        null -> "-"
+                        else -> if (rf <= 0.0) "Jetzt tanken!" else "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { " (ca. ${dt(it)})" } ?: "")
+                    }
+                    val emptyStr = analysis.remNowKm?.let {
+                        "in ~${f(it, 0)} km" + (analysis.emptyDate?.let { d -> " (ca. ${dt(d)})" } ?: "")
+                    } ?: "-"
+                    DebugRow("Nächstes Tanken (heute)", nextRefuelStr)
+                    DebugRow("Tank leer (heute ca.)", emptyStr)
+                }
+            }
+
+            // 2. Restreichweite & Kalibrierung
+            if (car != null && analysis != null) {
+                DebugSection("Restreichweite & Kalibrierung") {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .5f)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Ungefähre Restreichweite (heute)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                analysis.remNowKm?.let { "~${f(it, 0)} km" } ?: "Keine Daten",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (analysis.remAtLastEntryKm != null && analysis.lastEntry != null) {
+                                Text(
+                                    "Letzter Eintrag (${dt(analysis.lastEntry.date)}): ~${f(analysis.remAtLastEntryKm, 0)} km" +
+                                        if (analysis.estDrivenSinceLastKm >= 1.0) " · seitdem ~${f(analysis.estDrivenSinceLastKm, 0)} km geschätzt" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    DebugRow(
+                        "Volle Reichweite (unkal. / kal.)",
+                        "${analysis.baseFullRangeKm?.let { f(it, 0) } ?: "-"} / ${analysis.calibratedFullRangeKm?.let { f(it, 0) } ?: "-"} km"
+                    )
+                    DebugRow(
+                        "Kalibrierungsfaktor",
+                        "${f(calFactor, 2)}×" + if (calAt > 0L) " (${dt(calAt)}, ${f(calReported, 0)} km)" else " (Standard)"
+                    )
+                    Button({
+                        view.hap()
+                        calInput = analysis.remAtLastEntryKm?.let { f(it, 0) } ?: ""
+                        showCalDialog = true
+                    }, Modifier.fillMaxWidth(), enabled = analysis.canCalibrate && analysis.baseFullRangeKm != null) {
+                        Icon(Icons.Default.Tune, null); Spacer(Modifier.width(8.dp))
+                        Text("Kalibrieren")
+                    }
+                    val calHint = when {
+                        analysis.baseFullRangeKm == null -> "Mindestens zwei Volltankungen nötig."
+                        analysis.canCalibrate && analysis.lastEntry != null ->
+                            "Bereit für Tankvorgang vom ${dt(analysis.lastEntry.date)} (${f(analysis.lastEntry.km.toDouble(), 0)} km)."
+                        analysis.lastEntry?.type == "fuel" ->
+                            "Für den letzten Tankvorgang bereits kalibriert."
+                        else ->
+                            "Nur direkt nach einem Tankvorgang aktivierbar."
+                    }
+                    Text(calHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (calFactor != 1.0 || calAt > 0L) {
+                        TextButton({
+                            view.hap()
+                            st.resetCalibration(car.id)
+                            Toast.makeText(ctx, "Kalibrierung zurückgesetzt", Toast.LENGTH_SHORT).show()
+                        }, Modifier.fillMaxWidth()) {
+                            Text("Kalibrierung zurücksetzen")
+                        }
+                    }
+                }
+            }
+
+            // 3. Live-Benachrichtigungen
             DebugSection("Benachrichtigungen") {
                 DebugRow("Berechtigung", if (permGranted) "Erteilt" else "Fehlt (Android 13+)")
                 DebugRow("Kanal aktiv", if (ReminderNotifier.isChannelEnabled(ctx)) "Ja" else "Deaktiviert")
