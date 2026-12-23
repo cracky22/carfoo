@@ -1,19 +1,41 @@
 #!/usr/bin/env python3
-import sqlite3, os, json, secrets, hashlib, hmac, argparse
-from flask import Flask, request, jsonify, send_from_directory
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+from contextlib import closing
+from flask import Flask, jsonify, request, send_from_directory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+WEB_DIR = os.path.join(HERE, "web")
 DB = os.environ.get("CARFOO_DB", os.path.join(HERE, "carfoo.db"))
+MIN_PW = 8
+
+app = Flask(__name__)
+
+
+_initialized_db = None
+
+
+def init_db():
+    global _initialized_db
+    with closing(sqlite3.connect(DB)) as c:
+        c.executescript(
+            """create table if not exists users(name text primary key,salt text,pw text);
+create table if not exists tokens(token text primary key,user text);
+create table if not exists data(user text,kind text,id text,upd int,js text,primary key(user,kind,id));"""
+        )
+    _initialized_db = DB
 
 
 def conn():
+    if _initialized_db != DB:
+        init_db()
     c = sqlite3.connect(DB)
     c.row_factory = sqlite3.Row
-    c.executescript(
-        """create table if not exists users(name text primary key,salt text,pw text);
-create table if not exists tokens(token text primary key,user text);
-create table if not exists data(user text,kind text,id text,upd int,js text,primary key(user,kind,id));"""
-    )
     return c
 
 
@@ -21,31 +43,38 @@ def hp(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200000).hex()
 
 
-MIN_PW = 8
-app = Flask(__name__)
-
-
 def cur_user():
     tok = request.headers.get("Authorization", "")[7:]
-    r = conn().execute("select user from tokens where token=?", (tok,)).fetchone()
-    return r["user"] if r else None
+    with closing(conn()) as c:
+        r = c.execute("select user from tokens where token=?", (tok,)).fetchone()
+        return r["user"] if r else None
 
 
 @app.get("/")
 def index():
-    return send_from_directory(os.path.join(HERE, "web"), "index.html")
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.get("/style.css")
+def stylesheet():
+    return send_from_directory(WEB_DIR, "style.css")
+
+
+@app.get("/js/<path:filename>")
+def js_asset(filename):
+    return send_from_directory(os.path.join(WEB_DIR, "js"), filename)
 
 
 @app.post("/api/login")
 def login():
     j = request.get_json(force=True, silent=True) or {}
-    c = conn()
-    r = c.execute("select * from users where name=?", (j.get("user", ""),)).fetchone()
-    if not r or not hmac.compare_digest(r["pw"], hp(j.get("password", ""), r["salt"])):
-        return jsonify(error="login"), 401
-    t = secrets.token_hex(24)
-    c.execute("insert into tokens values(?,?)", (t, r["name"]))
-    c.commit()
+    with closing(conn()) as c:
+        r = c.execute("select * from users where name=?", (j.get("user", ""),)).fetchone()
+        if not r or not hmac.compare_digest(r["pw"], hp(j.get("password", ""), r["salt"])):
+            return jsonify(error="login"), 401
+        t = secrets.token_hex(24)
+        c.execute("insert into tokens values(?,?)", (t, r["name"]))
+        c.commit()
     return jsonify(token=t)
 
 
@@ -55,30 +84,30 @@ def sync():
     if not u:
         return jsonify(error="auth"), 401
     j = request.get_json(force=True, silent=True) or {}
-    c = conn()
-    for kind in ("cars", "entries"):
-        for o in j.get(kind, []):
-            r = c.execute(
-                "select upd from data where user=? and kind=? and id=?",
-                (u, kind, o["id"]),
-            ).fetchone()
-            if not r or o.get("upd", 0) > r["upd"]:
-                c.execute(
-                    "replace into data values(?,?,?,?,?)",
-                    (u, kind, o["id"], o.get("upd", 0), json.dumps(o)),
-                )
-    c.commit()
-    return jsonify(
-        {
-            k: [
-                json.loads(r["js"])
-                for r in c.execute(
-                    "select js from data where user=? and kind=?", (u, k)
-                )
-            ]
-            for k in ("cars", "entries")
-        }
-    )
+    with closing(conn()) as c:
+        for kind in ("cars", "entries"):
+            for o in j.get(kind, []):
+                r = c.execute(
+                    "select upd from data where user=? and kind=? and id=?",
+                    (u, kind, o["id"]),
+                ).fetchone()
+                if not r or o.get("upd", 0) > r["upd"]:
+                    c.execute(
+                        "replace into data values(?,?,?,?,?)",
+                        (u, kind, o["id"], o.get("upd", 0), json.dumps(o)),
+                    )
+        c.commit()
+        return jsonify(
+            {
+                k: [
+                    json.loads(r["js"])
+                    for r in c.execute(
+                        "select js from data where user=? and kind=?", (u, k)
+                    )
+                ]
+                for k in ("cars", "entries")
+            }
+        )
 
 
 def purge_deleted_rows(c, user=None):
@@ -110,8 +139,8 @@ def purge():
     u = cur_user()
     if not u:
         return jsonify(error="auth"), 401
-    c = conn()
-    counts = purge_deleted_rows(c, u)
+    with closing(conn()) as c:
+        counts = purge_deleted_rows(c, u)
     return jsonify(ok=True, cars=counts["cars"], entries=counts["entries"], total=counts["cars"] + counts["entries"])
 
 
@@ -126,15 +155,15 @@ def change_password():
         return jsonify(error="invalid"), 400
     if len(new) < MIN_PW:
         return jsonify(error="too_short", min=MIN_PW), 400
-    c = conn()
-    r = c.execute("select * from users where name=?", (u,)).fetchone()
-    if not r or not hmac.compare_digest(r["pw"], hp(old, r["salt"])):
-        return jsonify(error="wrong_password"), 403
-    salt = secrets.token_hex(16)
-    c.execute("update users set salt=?, pw=? where name=?", (salt, hp(new, salt), u))
-    tok = request.headers.get("Authorization", "")[7:]
-    c.execute("delete from tokens where user=? and token!=?", (u, tok))
-    c.commit()
+    with closing(conn()) as c:
+        r = c.execute("select * from users where name=?", (u,)).fetchone()
+        if not r or not hmac.compare_digest(r["pw"], hp(old, r["salt"])):
+            return jsonify(error="wrong_password"), 403
+        salt = secrets.token_hex(16)
+        c.execute("update users set salt=?, pw=? where name=?", (salt, hp(new, salt), u))
+        tok = request.headers.get("Authorization", "")[7:]
+        c.execute("delete from tokens where user=? and token!=?", (u, tok))
+        c.commit()
     return jsonify(ok=True)
 
 
@@ -143,5 +172,5 @@ if __name__ == "__main__":
     a.add_argument("--host", default="0.0.0.0")
     a.add_argument("--port", type=int, default=8080)
     x = a.parse_args()
-    conn()
+    init_db()
     app.run(host=x.host, port=x.port)
