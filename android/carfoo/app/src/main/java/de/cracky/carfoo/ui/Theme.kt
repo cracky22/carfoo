@@ -59,13 +59,11 @@ private val DarkFallback = darkColorScheme(
 fun Theme(c: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val ctx = LocalContext.current
-    // Android 12+: Farben vom Gerät (Material You / Hintergrundbild), darunter die Fallback-Paletten
     val cs = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> DarkFallback
         else -> LightFallback
     }
-    // Status- und Navigationsleiste an den App-Hintergrund anpassen (hell: weiß, dunkel: dunkel)
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
         val w = (view.context as Activity).window

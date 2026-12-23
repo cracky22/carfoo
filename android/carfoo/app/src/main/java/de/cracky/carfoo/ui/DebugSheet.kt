@@ -302,7 +302,7 @@ private fun NotificationsDebugSection(st: Store, car: Car?, allEntries: List<Ent
     }
 
     DebugSection("Benachrichtigungen") {
-        DebugRow("Berechtigung", if (permGranted) "Erteilt" else "Fehlt (Android 13+)")
+        DebugRow("Berechtigung", if (permGranted) "Erteilt" else "Fehlt")
         DebugRow("Kanal aktiv", if (ReminderNotifier.isChannelEnabled(ctx)) "Ja" else "Deaktiviert")
         Button({
             view.hap(1)
@@ -336,7 +336,7 @@ private fun SyncDebugSection(st: Store, scope: CoroutineScope) {
     var syncBusy by remember { mutableStateOf(false) }
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.GERMANY) }
 
-    DebugSection("Server & Sync-Status") {
+    DebugSection("backend") {
         DebugRow("Backend aktiv", if (st.useBackend) "Ja" else "Nein")
         DebugRow("Server-URL", st.url.ifBlank { "-" })
         DebugRow("Benutzer", st.user.ifBlank { "-" })
@@ -511,7 +511,7 @@ private fun CalibrationDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Field(input, "Restreichweite laut Auto (km)", dec = true, last = true, set = onInputChange)
+                Field(input, "Restreichweite", dec = true, last = true, set = onInputChange)
                 if (factorPreview != null) {
                     Text(
                         "Neuer Kalibrierungsfaktor: ${f(factorPreview, 2)}×",
