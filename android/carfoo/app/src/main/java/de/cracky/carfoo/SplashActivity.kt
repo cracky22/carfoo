@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class SplashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,23 +69,16 @@ private fun SplashScreen(
     onPreload: () -> Unit,
     onFinished: () -> Unit
 ) {
-    val scale = remember { Animatable(0.72f) }
-    val alpha = remember { Animatable(0f) }
+    val scale = remember { Animatable(0.84f) }
 
     LaunchedEffect(Unit) {
         coroutineScope {
             val preloadJob = async(Dispatchers.IO) { onPreload() }
-            launch {
-                alpha.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                )
-            }
             scale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 420, easing = EmphasizedDecelerate)
+                animationSpec = tween(durationMillis = 380, easing = EmphasizedDecelerate)
             )
-            delay(240)
+            delay(220)
             preloadJob.await()
         }
         onFinished()
@@ -105,7 +96,6 @@ private fun SplashScreen(
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
-                    this.alpha = alpha.value
                 }
                 .clip(CircleShape)
                 .background(colorResource(R.color.ic_launcher_background)),
