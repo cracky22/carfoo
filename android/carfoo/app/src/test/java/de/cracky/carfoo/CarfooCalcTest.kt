@@ -133,4 +133,74 @@ class CarfooCalcTest {
         assertEquals(282.0, rev.totalCost, 0.001)
         assertEquals(6.0, rev.avgCons!!, 0.001)
     }
+
+    @Test
+    fun smartFuelAnalysisWeightsRecentSegmentsAndAppliesReserveAndOverride() {
+        val car = Car(id = "c1", name = "Test", fuel = "Super E5", tank = 50.0, km = 2500)
+        val entries = listOf(
+            // Start
+            Entry(id = "f0", carId = "c1", type = "fuel", date = ts(2026, 1, 1), km = 1000, liters = 40.0, total = 70.0, full = true),
+            // Old segment: 500 km, 45 L -> 9.0 L/100km
+            Entry(id = "f1", carId = "c1", type = "fuel", date = ts(2026, 2, 1), km = 1500, liters = 45.0, total = 78.0, full = true),
+            // Middle segment: 500 km, 35 L -> 7.0 L/100km
+            Entry(id = "f2", carId = "c1", type = "fuel", date = ts(2026, 3, 1), km = 2000, liters = 35.0, total = 61.0, full = true),
+            // Newest segment: 500 km, 30 L -> 6.0 L/100km
+            Entry(id = "f3", carId = "c1", type = "fuel", date = ts(2026, 3, 11), km = 2500, liters = 30.0, total = 52.0, full = true)
+        )
+        val sAuto = calc(car, entries)
+        val sOverride = calc(car, entries, dailyKmOverride = 80.0)
+        assertEquals(80.0, sOverride.perDay, 0.001)
+        assertTrue(sOverride.perDay > sAuto.perDay)
+
+        val analysis = analyzeFuel(
+            car = car,
+            all = entries,
+            dailyKmOverride = 50.0,
+            calFactor = 1.0,
+            calibratedEntryId = "",
+            useSmartAvg = true,
+            now = ts(2026, 3, 13) // 2 days after last fuel -> 100 km estimated driven
+        )
+        assertNotNull(analysis.simpleAvg)
+        assertNotNull(analysis.smartAvg)
+        // Recency-weighted average must be lower than simple average (7.33 vs ~6.95)
+        assertTrue(analysis.smartAvg!! < analysis.simpleAvg!!)
+        assertEquals(50.0, analysis.effectivePerDay, 0.001)
+        assertEquals("Manuell", analysis.perDaySource)
+        assertEquals(100.0, analysis.estDrivenSinceLastKm, 0.1)
+        assertNotNull(analysis.reserveLiters)
+        assertTrue(analysis.reserveLiters!! in 4.0..12.5)
+        assertTrue(analysis.refuelAtLastEntryKm!! < analysis.remAtLastEntryKm!!)
+        assertEquals(analysis.remAtLastEntryKm!! - 100.0, analysis.remNowKm!!, 0.1)
+        assertTrue(analysis.canCalibrate)
+    }
+
+    @Test
+    fun calibrationFactorMatchesReportedRangeAndDisablesAfterCalibrationOrReading() {
+        val car = Car(id = "c1", name = "Test", fuel = "Super E5", tank = 50.0, km = 2000)
+        val fuelEntries = listOf(
+            Entry(id = "f0", carId = "c1", type = "fuel", date = ts(2026, 1, 1), km = 1000, liters = 40.0, total = 70.0, full = true),
+            // avg = 5.0 L/100km => uncalibrated full range = 1000 km
+            Entry(id = "f1", carId = "c1", type = "fuel", date = ts(2026, 1, 20), km = 2000, liters = 50.0, total = 85.0, full = true)
+        )
+        // Uncalibrated full range is 1000 km, car shows 850 km -> factor = 0.85
+        val factor = computeCalibrationFactor(car, fuelEntries, reportedRemainingKm = 850.0, useSmartAvg = false)!!
+        assertEquals(0.85, factor, 0.001)
+
+        // Immediately after calibration: canCalibrate becomes false for f1
+        val afterCal = analyzeFuel(car, fuelEntries, calFactor = factor, calibratedEntryId = "f1", useSmartAvg = false, now = ts(2026, 1, 20))
+        assertFalse(afterCal.canCalibrate)
+        assertEquals(850.0, afterCal.remAtLastEntryKm!!, 0.1)
+
+        // After driving 200 km (reading entry): remaining range is 650 km (real 200 km subtracted), canCalibrate is false
+        val withReading = fuelEntries + Entry(id = "r1", carId = "c1", type = "reading", date = ts(2026, 1, 25), km = 2200)
+        val afterDrive = analyzeFuel(car, withReading, calFactor = factor, calibratedEntryId = "f1", useSmartAvg = false, now = ts(2026, 1, 25))
+        assertFalse(afterDrive.canCalibrate)
+        assertEquals(650.0, afterDrive.remAtLastEntryKm!!, 0.1)
+
+        // After next refuel entry f2: canCalibrate is true again
+        val withNextFuel = withReading + Entry(id = "f2", carId = "c1", type = "fuel", date = ts(2026, 2, 1), km = 2500, liters = 25.0, total = 42.5, full = true)
+        val afterNextFuel = analyzeFuel(car, withNextFuel, calFactor = factor, calibratedEntryId = "f1", useSmartAvg = false, now = ts(2026, 2, 1))
+        assertTrue(afterNextFuel.canCalibrate)
+    }
 }
