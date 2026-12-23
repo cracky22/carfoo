@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# user management: python admin.py add / passwd / del / list [name]
+# user management: python admin.py add / passwd / del / list / purge [name]
 import sys, secrets, getpass
-from server import conn, hp
+from server import conn, hp, purge_deleted_rows
 
 
 def setpw(c, name):
@@ -32,5 +32,12 @@ elif cmd == "del" and len(sys.argv) > 2:
         c.execute(f"delete from {t}=?", (n,))
     c.commit()
     print("gelöscht")
+elif cmd == "purge":
+    target = sys.argv[2] if len(sys.argv) > 2 else None
+    if target and not c.execute("select 1 from users where name=?", (target,)).fetchone():
+        sys.exit("unbekannt")
+    counts = purge_deleted_rows(c, target)
+    scope = f" für {target}" if target else ""
+    print(f"entfernt{scope}: {counts['cars']} Autos, {counts['entries']} Einträge")
 else:
     print(__doc__)
