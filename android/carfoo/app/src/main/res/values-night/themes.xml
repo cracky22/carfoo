@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Carfoo" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.Carfoo.Splash" parent="Theme.Carfoo">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
 </resources>
