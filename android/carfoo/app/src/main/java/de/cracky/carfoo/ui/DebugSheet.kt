@@ -405,7 +405,7 @@ private fun DevOptionsSection(
     DebugSection("dev options") {
         DebugRow("App-Version", "${pi?.versionName ?: "?"} ($verCode)")
         DebugRow("Android", "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.MODEL}")
-        DebugRow("Kernel", "${System.getProperty("os.version")} (${Build.VERSION.SECURITY_PATCH})")
+        DebugRow("Kernel", "${Regex("""^(.+?-android\d+-\d+).*""").find(System.getProperty("os.version"))?.groupValues?.get(1)} (${Build.VERSION.SECURITY_PATCH})")
         DebugRow("Datenbank-Datei", "${st.storageSizeBytes()} Bytes (carfoo.json)")
         DebugRow("Autos (aktiv / gesamt)", "$activeCars / ${st.cars.size}")
         DebugRow("Einträge (aktiv / gesamt)", "$activeEntries / ${allEntries.size}")
