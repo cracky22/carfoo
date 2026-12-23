@@ -182,12 +182,12 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
 @Composable
 private fun SmartAnalysisSection(st: Store, analysis: SmartFuelAnalysis?) {
     val view = LocalView.current
-    DebugSection("Intelligente Tank-Analyse") {
+    DebugSection("Tank-Analyse") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("Nutzerdaten-Analyse aktivieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text("Nutzerdaten-Analyse", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(
-                    "Gewichtet neuere Verbräuche stärker, nutzt aktuelle km/Tag & kalkuliert eine kleine Reserve ein.",
+                    "Gewichtet neuere Verbräuche stärker",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -231,7 +231,7 @@ private fun CalibrationSection(
     onCalibrate: () -> Unit,
     onReset: () -> Unit
 ) {
-    DebugSection("Restreichweite & Kalibrierung") {
+    DebugSection("Restreichweite") {
         Surface(
             Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
