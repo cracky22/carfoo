@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class SplashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +64,7 @@ class SplashActivity : ComponentActivity() {
 }
 
 private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
 @Composable
 private fun SplashScreen(
@@ -70,16 +72,31 @@ private fun SplashScreen(
     onFinished: () -> Unit
 ) {
     val scale = remember { Animatable(0.84f) }
+    val alpha = remember { Animatable(1f) }
 
     LaunchedEffect(Unit) {
         coroutineScope {
             val preloadJob = async(Dispatchers.IO) { onPreload() }
             scale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 380, easing = EmphasizedDecelerate)
+                animationSpec = tween(durationMillis = 260, easing = EmphasizedDecelerate)
             )
-            delay(220)
+            delay(120)
             preloadJob.await()
+            coroutineScope {
+                launch {
+                    scale.animateTo(
+                        targetValue = 2.2f,
+                        animationSpec = tween(durationMillis = 260, easing = EmphasizedAccelerate)
+                    )
+                }
+                launch {
+                    alpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerate)
+                    )
+                }
+            }
         }
         onFinished()
     }
@@ -96,6 +113,7 @@ private fun SplashScreen(
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
+                    this.alpha = alpha.value
                 }
                 .clip(CircleShape)
                 .background(colorResource(R.color.ic_launcher_background)),
