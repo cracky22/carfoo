@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="ic_launcher_background">#00838F</color>
-
-    <color name="year_review_gradient_start">#EADDFF</color>
-    <color name="year_review_gradient_end">#FFD8E4</color>
-    <color name="year_review_on_gradient">#21005D</color>
-</resources>
