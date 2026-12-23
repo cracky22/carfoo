@@ -429,25 +429,55 @@ fun Modifier.road(): Modifier = drawBehind {
 
 @Composable fun StatsScreen(st: Store, car: Car, onOpenReview: (Int) -> Unit) {
     val allEntries = st.entries.toList()
-    val s = calc(car, allEntries)
+    // Recompose when calibration or debug options change
+    val calVer = st.calVersion
+    val calFactor = remember(car.id, calVer) { st.calFactor(car.id) }
+    val manualDailyKm = st.dailyKmOverrideValue()
+    val smartOn = st.debugSmartAnalysis
+    val s = calc(car, allEntries, dailyKmOverride = manualDailyKm, calFactor = calFactor)
+    val analysis = if (smartOn) analyzeFuel(
+        car = car,
+        all = allEntries,
+        dailyKmOverride = manualDailyKm,
+        calFactor = calFactor,
+        calibratedEntryId = st.calEntryId(car.id),
+        useSmartAvg = true
+    ) else null
     var m by remember { mutableStateOf("cons") }
     val data = when (m) { "cons" -> s.cons; "ppl" -> s.ppl; "cost" -> s.monthly; else -> s.kms }
     val (unit, title) = when (m) { "cons" -> "L/100km" to "Verbrauch"; "ppl" -> "€/L" to "Literpreis"; "cost" -> "€" to "Kosten pro Monat"; else -> "km" to "Kilometerstand" }
     fun n(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "-"
-    val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
+    val nextRefuelText = if (analysis != null) {
+        val rf = analysis.refuelNowKm
+        when {
+            rf == null -> "-"
+            rf <= 0.0 -> "Jetzt tanken!"
+            else -> "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { "\nca. ${dt(it)}" } ?: "")
+        }
+    } else {
+        s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-"
+    }
+    val emptyText = if (analysis != null) {
+        (analysis.remNowKm?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") +
+            (analysis.emptyDate?.let { "\nca. ${dt(it)}" } ?: "")
+    } else {
+        val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
+        (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days
+    }
     val autoReview = (yearReviewTarget()
         ?: if (st.debugForceReview) (availableReviewYears(car, allEntries).firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) else null)
         ?.let { calcYearReview(car, allEntries, it) }
+    val calSuffix = if (calFactor != 1.0) " (Kal.)" else ""
     val cards = listOf(
-        Triple("Ø Verbrauch", n(s.avg, "L/100km"), "cons"),
+        Triple(if (smartOn) "Ø Verbrauch (gew.)" else "Ø Verbrauch", n(analysis?.smartAvg ?: s.avg, "L/100km"), "cons"),
         Triple("Letzter Verbrauch", n(s.cons.lastOrNull()?.second, "L/100km"), "cons"),
         Triple("Ø Literpreis", n(s.ppl.map { it.second }.average().takeIf { !it.isNaN() }, "€/L", 3), "ppl"),
         Triple("Kosten gesamt", n(s.total, "€"), "cost"),
         Triple("Kosten pro km", n(s.perKm, "€"), "cost"),
         Triple("Kilometerstand", "${f(curKm(car, allEntries).toDouble(), 0)} km", "km"),
         Triple("Gesamtstrecke", "${f(s.dist.toDouble(), 0)} km", "km"),
-        Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-", "km"),
-        Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days, "km"))
+        Triple((if (smartOn) "Nächstes Tanken*" else "Nächstes Tanken") + calSuffix, nextRefuelText, "km"),
+        Triple((if (smartOn) "Tank leer ca.*" else "Tank leer ca.") + calSuffix, emptyText, "km"))
     LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (autoReview != null) {
             item { YearReviewBanner(autoReview, Modifier) { onOpenReview(autoReview.year) } }
@@ -937,7 +967,7 @@ private fun deltaLabel(pct: Double): String =
     var tank by remember { mutableStateOf(car?.tank?.let { f(it, 0) } ?: "") }; var km by remember { mutableStateOf(car?.km?.toString() ?: "") }
     AlertDialog(dismiss, title = { Text(if (car == null) "Neues Auto" else "Auto bearbeiten") },
         confirmButton = { TextButton({ save((car ?: Car(name = "", fuel = "", tank = 0.0, km = 0)).copy(name = name, fuel = fuel, tank = tank.replace(',', '.').toDoubleOrNull() ?: 0.0, km = km.toIntOrNull() ?: 0)) }, enabled = name.isNotBlank()) { Text("Speichern") } },
-        dismissButton = { Row { onDelete?.let { TextButton(it) { Text("Löschen") } }; TextButton(dismiss) { Text("Abbrechen") } } },
+        dismissButton = { Row { onDelete?.let { TextButton(it, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Löschen") } }; TextButton(dismiss) { Text("Abbrechen") } } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(name, "Name (z. B. Audi A1)", text = true) { name = it }

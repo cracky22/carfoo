@@ -8,7 +8,9 @@ import java.io.File
 import java.net.*
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 val EXPENSE_CATS = listOf("Reifen", "Reparatur", "Ölwechsel", "TÜV", "Sonstiges")
 
@@ -119,6 +121,9 @@ class Store(ctx: Context) {
     var lastSyncMs by mutableLongStateOf(0L)
     var lastHttpCode by mutableIntStateOf(0)
     var debugForceReview by mutableStateOf(false)
+    var debugSmartAnalysis by mutableStateOf(sp.getBoolean("dbg_smart", false))
+    var debugDailyKmOverride by mutableStateOf(sp.getString("dbg_daily_km", "")!!)
+    var calVersion by mutableIntStateOf(0)
 
     init {
         if (file.exists()) runCatching {
@@ -128,7 +133,62 @@ class Store(ctx: Context) {
         }
     }
 
-    fun pref() { sp.edit().putString("sel", sel).putBoolean("be", useBackend).putString("url", url).putString("user", user).putString("tok", token).apply() }
+    fun pref() {
+        sp.edit()
+            .putString("sel", sel)
+            .putBoolean("be", useBackend)
+            .putString("url", url)
+            .putString("user", user)
+            .putString("tok", token)
+            .putBoolean("dbg_smart", debugSmartAnalysis)
+            .putString("dbg_daily_km", debugDailyKmOverride)
+            .apply()
+    }
+    fun dailyKmOverrideValue(): Double? =
+        debugDailyKmOverride.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+    fun setSmartAnalysis(enabled: Boolean) { debugSmartAnalysis = enabled; pref() }
+    fun setDailyKmOverride(raw: String) { debugDailyKmOverride = raw.trim(); pref() }
+
+    fun calFactor(carId: String): Double =
+        sp.getFloat("cal_f_$carId", 1f).toDouble().takeIf { it.isFinite() && it in 0.4..2.0 } ?: 1.0
+    fun calEntryId(carId: String): String = sp.getString("cal_e_$carId", "") ?: ""
+    fun calReportedKm(carId: String): Double = sp.getFloat("cal_r_$carId", 0f).toDouble()
+    fun calAt(carId: String): Long = sp.getLong("cal_t_$carId", 0L)
+    fun setCalibration(carId: String, entryId: String, factor: Double, reportedKm: Double) {
+        val clamped = factor.coerceIn(0.4, 2.0)
+        sp.edit()
+            .putFloat("cal_f_$carId", clamped.toFloat())
+            .putString("cal_e_$carId", entryId)
+            .putFloat("cal_r_$carId", reportedKm.toFloat())
+            .putLong("cal_t_$carId", System.currentTimeMillis())
+            .apply()
+        calVersion++
+    }
+    fun resetCalibration(carId: String) {
+        sp.edit()
+            .remove("cal_f_$carId")
+            .remove("cal_e_$carId")
+            .remove("cal_r_$carId")
+            .remove("cal_t_$carId")
+            .apply()
+        calVersion++
+    }
+
+    /** Entfernt alle als gelöscht markierten Einträge und Autos endgültig aus dem lokalen Speicher. */
+    fun purgeLocal(): Pair<Int, Int> {
+        val removedCars = cars.count { it.del }
+        val removedEntries = entries.count { it.del }
+        if (removedCars > 0) cars.removeAll { it.del }
+        if (removedEntries > 0) entries.removeAll { it.del }
+        if (removedCars > 0 || removedEntries > 0) save()
+        return removedCars to removedEntries
+    }
+
+    /** Entfernt alle als gelöscht markierten Datensätze des angemeldeten Nutzers endgültig auf dem Server. */
+    suspend fun purgeServer(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val r = http("/api/purge", JSONObject(), true)
+        r.optInt("cars", 0) to r.optInt("entries", 0)
+    }
     fun rawJson(): String = JSONObject().put("cars", JSONArray(cars.map { it.js() })).put("entries", JSONArray(entries.map { it.js() })).toString(2)
     fun storageSizeBytes(): Long = if (file.exists()) file.length() else 0L
     @Synchronized fun save() { file.writeText(JSONObject().put("cars", JSONArray(cars.map { it.js() })).put("entries", JSONArray(entries.map { it.js() })).toString()) }
@@ -245,29 +305,281 @@ fun segments(es: List<Entry>): List<Seg> {
 /** Verbrauch (L/100km) je Volltankung, die einen Abschnitt abschließt. */
 fun consMap(es: List<Entry>): Map<String, Double> = segments(es).associate { it.e.id to it.liters / it.dist * 100 }
 
-fun calc(car: Car, all: List<Entry>): S {
+fun simpleAvgCons(sg: List<Seg>): Double? {
+    val sd = sg.sumOf { it.dist }
+    return if (sd > 0) sg.sumOf { it.liters } / sd * 100.0 else null
+}
+
+/** Zeitlich gewichteter Verbrauch (neuere Abschnitte zählen stärker, Faktor 0.72^k). */
+fun weightedAvgCons(sg: List<Seg>, decay: Double = 0.72): Double? {
+    if (sg.isEmpty()) return null
+    val vals = sg.map { it.liters / it.dist * 100.0 }
+    var num = 0.0
+    var den = 0.0
+    for (i in vals.indices) {
+        val age = vals.lastIndex - i
+        val w = decay.pow(age)
+        num += w * vals[i]
+        den += w
+    }
+    return if (den > 0.0) num / den else null
+}
+
+private fun weightedStdDevCons(sg: List<Seg>, mean: Double, decay: Double = 0.72): Double? {
+    if (sg.size < 2) return null
+    val vals = sg.map { it.liters / it.dist * 100.0 }
+    var num = 0.0
+    var den = 0.0
+    for (i in vals.indices) {
+        val age = vals.lastIndex - i
+        val w = decay.pow(age)
+        val diff = vals[i] - mean
+        num += w * diff * diff
+        den += w
+    }
+    return if (den > 0.0) sqrt(num / den) else null
+}
+
+fun calc(
+    car: Car,
+    all: List<Entry>,
+    dailyKmOverride: Double? = null,
+    calFactor: Double = 1.0
+): S {
     val es = chrono(all.filter { it.carId == car.id && !it.del })
     val fu = es.filter { it.type == "fuel" && it.liters > 0 }
     val sg = segments(es)
     val cons = sg.map { it.e.date to it.liters / it.dist * 100 }
-    val sl = sg.sumOf { it.liters }; val sd = sg.sumOf { it.dist }
-    val avg = if (sd > 0) sl / sd * 100 else null
+    val avg = simpleAvgCons(sg)
     val ym = SimpleDateFormat("yyyyMM", Locale.US)
     val monthly = es.filter { it.total > 0 }.groupBy { ym.format(Date(it.date)) }.values.map { g -> g.minOf { it.date } to g.sumOf { it.total } }.sortedBy { it.first }
     val total = es.sumOf { it.total }
     val span = if (es.isEmpty()) 0 else es.maxOf { it.km } - es.minOf { it.km }
     val days = if (es.isEmpty()) 1.0 else maxOf(1.0, (es.maxOf { it.date } - es.minOf { it.date }) / 86400000.0)
+    val autoPerDay = span / days
+    val perDay = dailyKmOverride?.takeIf { it.isFinite() && it > 0.0 } ?: autoPerDay
     // Bezugspunkt für die Reichweite ist die letzte Volltankung; Teilbetankungen danach erhöhen die Reichweite
     val li = fu.indexOfLast { it.full }
     var rem: Double? = null; var refuel: Double? = null
     if (avg != null && li >= 0 && car.tank > 0) {
-        val range = car.tank / avg * 100
+        val factor = calFactor.takeIf { it.isFinite() && it in 0.4..2.0 } ?: 1.0
+        val range = (car.tank / avg * 100) * factor
         val cur = es.last().km
         val extra = fu.drop(li + 1).sumOf { it.liters } / avg * 100
-        rem = minOf(range, range - maxOf(0, cur - fu[li].km) + extra); refuel = rem - range * 0.15
+        rem = minOf(range, (range - maxOf(0, cur - fu[li].km) + extra).coerceAtLeast(0.0))
+        refuel = rem - range * 0.15
     }
     return S(cons, fu.map { it.date to it.total / it.liters }, monthly, es.map { it.date to it.km.toDouble() },
-        avg, total, if (span > 0) total / span else null, span / days, rem, refuel, span)
+        avg, total, if (span > 0) total / span else null, perDay, rem, refuel, span)
+}
+
+/** Ergebnis der erweiterten Verbrauchs-, Reichweiten- und Tankzeitpunkt-Analyse. */
+data class SmartFuelAnalysis(
+    val simpleAvg: Double?,
+    val smartAvg: Double?,
+    val consStdDev: Double?,
+    val segmentCount: Int,
+    val confidence: String,
+    val overallPerDay: Double,
+    val recentPerDay: Double?,
+    val effectivePerDay: Double,
+    val perDaySource: String,
+    val typicalFillLiters: Double?,
+    val reserveLiters: Double?,
+    val reserveKm: Double?,
+    val baseFullRangeKm: Double?,
+    val calibratedFullRangeKm: Double?,
+    val calFactor: Double,
+    val uncalibratedRemAtLastEntryKm: Double?,
+    val remAtLastEntryKm: Double?,
+    val refuelAtLastEntryKm: Double?,
+    val daysSinceLastEntry: Double,
+    val estDrivenSinceLastKm: Double,
+    val remNowKm: Double?,
+    val refuelNowKm: Double?,
+    val daysUntilRefuel: Double?,
+    val daysUntilEmpty: Double?,
+    val refuelDate: Long?,
+    val emptyDate: Long?,
+    val lastEntry: Entry?,
+    val lastFuelEntry: Entry?,
+    val canCalibrate: Boolean,
+    val drivenSinceFullKm: Int,
+    val extraPartialKm: Double
+)
+
+/** Berechnet den Kalibrierungsfaktor aus einer vom Nutzer abgelesenen Restreichweite direkt nach dem Tanken. */
+fun computeCalibrationFactor(
+    car: Car,
+    all: List<Entry>,
+    reportedRemainingKm: Double,
+    useSmartAvg: Boolean = false
+): Double? {
+    if (!reportedRemainingKm.isFinite() || reportedRemainingKm <= 0.0 || car.tank <= 0.0) return null
+    val es = chrono(all.filter { it.carId == car.id && !it.del })
+    val fu = es.filter { it.type == "fuel" && it.liters > 0 }
+    val li = fu.indexOfLast { it.full }
+    if (li < 0) return null
+    val sg = segments(es)
+    val avg = if (useSmartAvg) weightedAvgCons(sg) else simpleAvgCons(sg)
+    if (avg == null || avg <= 0.0) return null
+    val baseRange = car.tank / avg * 100.0
+    val cur = es.last().km
+    val drivenSinceFull = maxOf(0, cur - fu[li].km)
+    val extraKm = fu.drop(li + 1).sumOf { it.liters } / avg * 100.0
+    val impliedMaxRange = reportedRemainingKm + drivenSinceFull - extraKm
+    if (impliedMaxRange <= 0.0) return null
+    return (impliedMaxRange / baseRange).coerceIn(0.4, 2.0)
+}
+
+/**
+ * Analysiert Nutzerdaten (neuere Verbrauchsabschnitte höher gewichtet, Streuung,
+ * aktuelle tägliche Fahrleistung, übliches Tankverhalten + kleiner Reservepuffer)
+ * für genauere Tankzeitpunkt- und Restreichweiten-Prognosen.
+ */
+fun analyzeFuel(
+    car: Car,
+    all: List<Entry>,
+    dailyKmOverride: Double? = null,
+    calFactor: Double = 1.0,
+    calibratedEntryId: String = "",
+    useSmartAvg: Boolean = true,
+    now: Long = System.currentTimeMillis()
+): SmartFuelAnalysis {
+    val es = chrono(all.filter { it.carId == car.id && !it.del })
+    val fu = es.filter { it.type == "fuel" && it.liters > 0 }
+    val sg = segments(es)
+    val simpleAvg = simpleAvgCons(sg)
+    val smartAvg = weightedAvgCons(sg)
+    val activeAvg = if (useSmartAvg) smartAvg else simpleAvg
+    val stdDev = smartAvg?.let { weightedStdDevCons(sg, it) }
+
+    val confidence = when {
+        sg.isEmpty() -> "Keine Verbrauchsdaten"
+        sg.size <= 2 -> "Niedrig (${sg.size} Abschnitte)"
+        sg.size <= 5 -> "Mittel (${sg.size} Abschnitte)"
+        else -> "Hoch (${sg.size} Abschnitte)"
+    }
+
+    val span = if (es.isEmpty()) 0 else es.maxOf { it.km } - es.minOf { it.km }
+    val totalDays = if (es.isEmpty()) 1.0 else maxOf(1.0, (es.maxOf { it.date } - es.minOf { it.date }) / 86400000.0)
+    val overallPerDay = span / totalDays
+
+    // Aktuelle tägliche Fahrleistung aus den letzten 90 Tagen (oder letzten 6 Einträgen)
+    val recentCut = (es.lastOrNull()?.date ?: now) - 90L * 86400000L
+    val recentPool = es.filter { it.date >= recentCut }.let { if (it.size >= 2) it else es.takeLast(minOf(6, es.size)) }
+    val recentPerDay = if (recentPool.size >= 2) {
+        val rSpan = recentPool.maxOf { it.km } - recentPool.minOf { it.km }
+        val rDays = (recentPool.maxOf { it.date } - recentPool.minOf { it.date }) / 86400000.0
+        if (rSpan > 0 && rDays >= 1.0) rSpan / rDays else null
+    } else null
+
+    val manual = dailyKmOverride?.takeIf { it.isFinite() && it > 0.0 }
+    val (effectivePerDay, perDaySource) = when {
+        manual != null -> manual to "Manuell"
+        useSmartAvg && recentPerDay != null && recentPerDay > 0.0 -> recentPerDay to "Letzte Einträge"
+        else -> overallPerDay to "Gesamt-Ø"
+    }
+
+    // Typische Tankmenge bei sauberen Volltankungen (ohne Teilbetankung direkt davor)
+    val cleanFullLiters = mutableListOf<Double>()
+    for (i in fu.indices) {
+        if (fu[i].full && (i == 0 || fu[i - 1].full) && fu[i].liters > 0) {
+            cleanFullLiters.add(fu[i].liters)
+        }
+    }
+    val typicalFillLiters = cleanFullLiters.takeLast(6).takeIf { it.isNotEmpty() }?.average()
+
+    // Kleiner Reservepuffer: min. 10% des Tanks oder 5 L + kleiner Varianz-Zuschlag, gedeckelt bei 25%
+    val factor = calFactor.takeIf { it.isFinite() && it in 0.4..2.0 } ?: 1.0
+    val lastEntry = es.lastOrNull()
+    val lastFuelEntry = fu.lastOrNull()
+    val canCalibrate = lastEntry != null && lastEntry.type == "fuel" && lastEntry.id != calibratedEntryId
+    val daysSinceLast = lastEntry?.let { maxOf(0.0, (now - it.date) / 86400000.0) } ?: 0.0
+    val estDrivenSinceLast = if (effectivePerDay > 0.0) daysSinceLast * effectivePerDay else 0.0
+
+    val li = fu.indexOfLast { it.full }
+    var reserveLiters: Double? = null
+    var reserveKm: Double? = null
+    var baseFullRangeKm: Double? = null
+    var calFullRangeKm: Double? = null
+    var uncalRemLast: Double? = null
+    var remLast: Double? = null
+    var refuelLast: Double? = null
+    var drivenSinceFull = 0
+    var extraPartialKm = 0.0
+
+    if (activeAvg != null && activeAvg > 0.0 && car.tank > 0.0) {
+        val minReserve = minOf(car.tank * 0.10, 5.0).coerceAtLeast(car.tank * 0.08)
+        val maxReserve = car.tank * 0.25
+        val varBuffer = if (stdDev != null && stdDev > 0.0) {
+            minOf(car.tank * 0.05, (stdDev / activeAvg) * car.tank * 0.5)
+        } else 0.0
+        val habitLeft = typicalFillLiters?.let { (car.tank - it).coerceAtLeast(0.0) }
+        val baseRes = if (useSmartAvg) {
+            val blended = if (habitLeft != null && habitLeft > minReserve) {
+                (minReserve + varBuffer) * 0.6 + habitLeft * 0.4
+            } else {
+                minReserve + varBuffer
+            }
+            blended.coerceIn(minReserve, maxReserve)
+        } else {
+            car.tank * 0.15
+        }
+        reserveLiters = baseRes
+        reserveKm = baseRes / activeAvg * 100.0
+        baseFullRangeKm = car.tank / activeAvg * 100.0
+        calFullRangeKm = baseFullRangeKm * factor
+
+        if (li >= 0 && lastEntry != null) {
+            drivenSinceFull = maxOf(0, lastEntry.km - fu[li].km)
+            extraPartialKm = fu.drop(li + 1).sumOf { it.liters } / activeAvg * 100.0
+            uncalRemLast = minOf(baseFullRangeKm, (baseFullRangeKm - drivenSinceFull + extraPartialKm).coerceAtLeast(0.0))
+            remLast = minOf(calFullRangeKm, (calFullRangeKm - drivenSinceFull + extraPartialKm).coerceAtLeast(0.0))
+            refuelLast = remLast - reserveKm
+        }
+    }
+
+    val remNow = remLast?.let { (it - estDrivenSinceLast).coerceAtLeast(0.0) }
+    val refuelNow = refuelLast?.let { it - estDrivenSinceLast }
+    val daysUntilRefuel = if (effectivePerDay > 0.0 && refuelNow != null) refuelNow / effectivePerDay else null
+    val daysUntilEmpty = if (effectivePerDay > 0.0 && remNow != null) remNow / effectivePerDay else null
+    val refuelDate = daysUntilRefuel?.let { now + (maxOf(0.0, it) * 86400000.0).toLong() }
+    val emptyDate = daysUntilEmpty?.let { now + (maxOf(0.0, it) * 86400000.0).toLong() }
+
+    return SmartFuelAnalysis(
+        simpleAvg = simpleAvg,
+        smartAvg = smartAvg,
+        consStdDev = stdDev,
+        segmentCount = sg.size,
+        confidence = confidence,
+        overallPerDay = overallPerDay,
+        recentPerDay = recentPerDay,
+        effectivePerDay = effectivePerDay,
+        perDaySource = perDaySource,
+        typicalFillLiters = typicalFillLiters,
+        reserveLiters = reserveLiters,
+        reserveKm = reserveKm,
+        baseFullRangeKm = baseFullRangeKm,
+        calibratedFullRangeKm = calFullRangeKm,
+        calFactor = factor,
+        uncalibratedRemAtLastEntryKm = uncalRemLast,
+        remAtLastEntryKm = remLast,
+        refuelAtLastEntryKm = refuelLast,
+        daysSinceLastEntry = daysSinceLast,
+        estDrivenSinceLastKm = estDrivenSinceLast,
+        remNowKm = remNow,
+        refuelNowKm = refuelNow,
+        daysUntilRefuel = daysUntilRefuel,
+        daysUntilEmpty = daysUntilEmpty,
+        refuelDate = refuelDate,
+        emptyDate = emptyDate,
+        lastEntry = lastEntry,
+        lastFuelEntry = lastFuelEntry,
+        canCalibrate = canCalibrate,
+        drivenSinceFullKm = drivenSinceFull,
+        extraPartialKm = extraPartialKm
+    )
 }
 
 // ---------- Erinnerungen (TÜV, Ölwechsel, etc.) ----------
