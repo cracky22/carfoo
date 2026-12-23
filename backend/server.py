@@ -81,6 +81,40 @@ def sync():
     )
 
 
+def purge_deleted_rows(c, user=None):
+    if user is None:
+        rows = c.execute("select user, kind, id, js from data").fetchall()
+    else:
+        rows = c.execute(
+            "select user, kind, id, js from data where user=?", (user,)
+        ).fetchall()
+    to_delete = []
+    counts = {"cars": 0, "entries": 0}
+    for r in rows:
+        try:
+            obj = json.loads(r["js"])
+        except Exception:
+            continue
+        if isinstance(obj, dict) and obj.get("del") is True:
+            to_delete.append((r["user"], r["kind"], r["id"]))
+            if r["kind"] in counts:
+                counts[r["kind"]] += 1
+    if to_delete:
+        c.executemany("delete from data where user=? and kind=? and id=?", to_delete)
+        c.commit()
+    return counts
+
+
+@app.post("/api/purge")
+def purge():
+    u = cur_user()
+    if not u:
+        return jsonify(error="auth"), 401
+    c = conn()
+    counts = purge_deleted_rows(c, u)
+    return jsonify(ok=True, cars=counts["cars"], entries=counts["entries"], total=counts["cars"] + counts["entries"])
+
+
 @app.post("/api/password")
 def change_password():
     u = cur_user()

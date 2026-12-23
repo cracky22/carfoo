@@ -429,25 +429,55 @@ fun Modifier.road(): Modifier = drawBehind {
 
 @Composable fun StatsScreen(st: Store, car: Car, onOpenReview: (Int) -> Unit) {
     val allEntries = st.entries.toList()
-    val s = calc(car, allEntries)
+    // Recompose when calibration or debug options change
+    val calVer = st.calVersion
+    val calFactor = remember(car.id, calVer) { st.calFactor(car.id) }
+    val manualDailyKm = st.dailyKmOverrideValue()
+    val smartOn = st.debugSmartAnalysis
+    val s = calc(car, allEntries, dailyKmOverride = manualDailyKm, calFactor = calFactor)
+    val analysis = if (smartOn) analyzeFuel(
+        car = car,
+        all = allEntries,
+        dailyKmOverride = manualDailyKm,
+        calFactor = calFactor,
+        calibratedEntryId = st.calEntryId(car.id),
+        useSmartAvg = true
+    ) else null
     var m by remember { mutableStateOf("cons") }
     val data = when (m) { "cons" -> s.cons; "ppl" -> s.ppl; "cost" -> s.monthly; else -> s.kms }
     val (unit, title) = when (m) { "cons" -> "L/100km" to "Verbrauch"; "ppl" -> "€/L" to "Literpreis"; "cost" -> "€" to "Kosten pro Monat"; else -> "km" to "Kilometerstand" }
     fun n(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "-"
-    val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
+    val nextRefuelText = if (analysis != null) {
+        val rf = analysis.refuelNowKm
+        when {
+            rf == null -> "-"
+            rf <= 0.0 -> "Jetzt tanken!"
+            else -> "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { "\nca. ${dt(it)}" } ?: "")
+        }
+    } else {
+        s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-"
+    }
+    val emptyText = if (analysis != null) {
+        (analysis.remNowKm?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") +
+            (analysis.emptyDate?.let { "\nca. ${dt(it)}" } ?: "")
+    } else {
+        val days = if (s.rem != null && s.perDay > 0) "\nca. " + dt(System.currentTimeMillis() + (s.rem / s.perDay * 86400000).toLong()) else ""
+        (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days
+    }
     val autoReview = (yearReviewTarget()
         ?: if (st.debugForceReview) (availableReviewYears(car, allEntries).firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) else null)
         ?.let { calcYearReview(car, allEntries, it) }
+    val calSuffix = if (calFactor != 1.0) " (Kal.)" else ""
     val cards = listOf(
-        Triple("Ø Verbrauch", n(s.avg, "L/100km"), "cons"),
+        Triple(if (smartOn) "Ø Verbrauch (gew.)" else "Ø Verbrauch", n(analysis?.smartAvg ?: s.avg, "L/100km"), "cons"),
         Triple("Letzter Verbrauch", n(s.cons.lastOrNull()?.second, "L/100km"), "cons"),
         Triple("Ø Literpreis", n(s.ppl.map { it.second }.average().takeIf { !it.isNaN() }, "€/L", 3), "ppl"),
         Triple("Kosten gesamt", n(s.total, "€"), "cost"),
         Triple("Kosten pro km", n(s.perKm, "€"), "cost"),
         Triple("Kilometerstand", "${f(curKm(car, allEntries).toDouble(), 0)} km", "km"),
         Triple("Gesamtstrecke", "${f(s.dist.toDouble(), 0)} km", "km"),
-        Triple("Nächstes Tanken", s.refuel?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-", "km"),
-        Triple("Tank leer ca.", (s.rem?.let { "in ~${f(maxOf(0.0, it), 0)} km" } ?: "-") + days, "km"))
+        Triple((if (smartOn) "Nächstes Tanken*" else "Nächstes Tanken") + calSuffix, nextRefuelText, "km"),
+        Triple((if (smartOn) "Tank leer ca.*" else "Tank leer ca.") + calSuffix, emptyText, "km"))
     LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (autoReview != null) {
             item { YearReviewBanner(autoReview, Modifier) { onOpenReview(autoReview.year) } }
@@ -937,7 +967,7 @@ private fun deltaLabel(pct: Double): String =
     var tank by remember { mutableStateOf(car?.tank?.let { f(it, 0) } ?: "") }; var km by remember { mutableStateOf(car?.km?.toString() ?: "") }
     AlertDialog(dismiss, title = { Text(if (car == null) "Neues Auto" else "Auto bearbeiten") },
         confirmButton = { TextButton({ save((car ?: Car(name = "", fuel = "", tank = 0.0, km = 0)).copy(name = name, fuel = fuel, tank = tank.replace(',', '.').toDoubleOrNull() ?: 0.0, km = km.toIntOrNull() ?: 0)) }, enabled = name.isNotBlank()) { Text("Speichern") } },
-        dismissButton = { Row { onDelete?.let { TextButton(it) { Text("Löschen") } }; TextButton(dismiss) { Text("Abbrechen") } } },
+        dismissButton = { Row { onDelete?.let { TextButton(it, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Löschen") } }; TextButton(dismiss) { Text("Abbrechen") } } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(name, "Name (z. B. Audi A1)", text = true) { name = it }
@@ -1011,6 +1041,11 @@ private fun deltaLabel(pct: Double): String =
     var pingResult by remember { mutableStateOf("Noch nicht getestet") }
     var pingBusy by remember { mutableStateOf(false) }
     var syncBusy by remember { mutableStateOf(false) }
+    var purgeBusy by remember { mutableStateOf(false) }
+    var confirmPurge by remember { mutableStateOf(false) }
+    var showCalDialog by remember { mutableStateOf(false) }
+    var calInput by remember { mutableStateOf("") }
+    var dailyKmInput by remember { mutableStateOf(st.debugDailyKmOverride) }
     var permGranted by remember { mutableStateOf(ReminderNotifier.hasPermission(ctx)) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permGranted = granted
@@ -1025,17 +1060,128 @@ private fun deltaLabel(pct: Double): String =
     val allEntries = st.entries.toList()
     val activeCars = st.cars.count { !it.del }
     val activeEntries = allEntries.count { !it.del }
+    val purgedCars = st.cars.count { it.del }
+    val purgedEntries = allEntries.count { it.del }
     val partialCount = allEntries.count { !it.del && it.type == "fuel" && !it.full }
+    val calVer = st.calVersion
+    val calFactor = remember(car?.id, calVer) { car?.let { st.calFactor(it.id) } ?: 1.0 }
+    val calEntryId = remember(car?.id, calVer) { car?.let { st.calEntryId(it.id) } ?: "" }
+    val calReported = remember(car?.id, calVer) { car?.let { st.calReportedKm(it.id) } ?: 0.0 }
+    val calAt = remember(car?.id, calVer) { car?.let { st.calAt(it.id) } ?: 0L }
+    val manualDailyKm = st.dailyKmOverrideValue()
+    val analysis = car?.let {
+        analyzeFuel(
+            car = it,
+            all = allEntries,
+            dailyKmOverride = manualDailyKm,
+            calFactor = calFactor,
+            calibratedEntryId = calEntryId,
+            useSmartAvg = st.debugSmartAnalysis
+        )
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(close, sheetState = sheetState) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.BugReport, null, tint = MaterialTheme.colorScheme.primary)
                 Text("Debug-Menü", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
 
-            // 1. Live-Benachrichtigungen
+            // 1. Intelligente Tank-Analyse
+            DebugSection("Intelligente Tank-Analyse") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Nutzerdaten-Analyse aktivieren", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Gewichtet neuere Verbräuche stärker, nutzt aktuelle km/Tag & kalkuliert eine kleine Reserve ein.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(st.debugSmartAnalysis, { view.hap(); st.setSmartAnalysis(it) })
+                }
+                if (st.debugSmartAnalysis && analysis != null) {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+                    DebugRow("Datenbasis", analysis.confidence)
+                    DebugRow("Ø Verbrauch (gesamt / gew.)", "${analysis.simpleAvg?.let { f(it) } ?: "-"} / ${analysis.smartAvg?.let { f(it) } ?: "-"} L/100km")
+                    analysis.consStdDev?.let { DebugRow("Schwankung (Streuung)", "±${f(it)} L/100km") }
+                    DebugRow("Fahrleistung (${analysis.perDaySource})", "${f(analysis.effectivePerDay, 1)} km/Tag")
+                    DebugRow("Gesamt-Ø / Aktuell", "${f(analysis.overallPerDay, 1)} / ${analysis.recentPerDay?.let { f(it, 1) } ?: "-"} km/Tag")
+                    analysis.typicalFillLiters?.let { DebugRow("Typische Tankmenge", "${f(it, 1)} L") }
+                    if (analysis.reserveLiters != null && analysis.reserveKm != null) {
+                        DebugRow("Reservepuffer", "${f(analysis.reserveLiters, 1)} L (~${f(analysis.reserveKm, 0)} km)")
+                    }
+                    val nextRefuelStr = when (val rf = analysis.refuelNowKm) {
+                        null -> "-"
+                        else -> if (rf <= 0.0) "Jetzt tanken!" else "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { " (ca. ${dt(it)})" } ?: "")
+                    }
+                    val emptyStr = analysis.remNowKm?.let {
+                        "in ~${f(it, 0)} km" + (analysis.emptyDate?.let { d -> " (ca. ${dt(d)})" } ?: "")
+                    } ?: "-"
+                    DebugRow("Nächstes Tanken (heute)", nextRefuelStr)
+                    DebugRow("Tank leer (heute ca.)", emptyStr)
+                }
+            }
+
+            // 2. Restreichweite & Kalibrierung
+            if (car != null && analysis != null) {
+                DebugSection("Restreichweite & Kalibrierung") {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .5f)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Ungefähre Restreichweite (heute)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                analysis.remNowKm?.let { "~${f(it, 0)} km" } ?: "Keine Daten",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (analysis.remAtLastEntryKm != null && analysis.lastEntry != null) {
+                                Text(
+                                    "Letzter Eintrag (${dt(analysis.lastEntry.date)}): ~${f(analysis.remAtLastEntryKm, 0)} km" +
+                                        if (analysis.estDrivenSinceLastKm >= 1.0) " · seitdem ~${f(analysis.estDrivenSinceLastKm, 0)} km geschätzt" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    DebugRow(
+                        "Volle Reichweite (unkal. / kal.)",
+                        "${analysis.baseFullRangeKm?.let { f(it, 0) } ?: "-"} / ${analysis.calibratedFullRangeKm?.let { f(it, 0) } ?: "-"} km"
+                    )
+                    DebugRow(
+                        "Kalibrierungsfaktor",
+                        "${f(calFactor, 2)}×" + if (calAt > 0L) " (${dt(calAt)}, ${f(calReported, 0)} km)" else " (Standard)"
+                    )
+                    Button({
+                        view.hap()
+                        calInput = analysis.remAtLastEntryKm?.let { f(it, 0) } ?: ""
+                        showCalDialog = true
+                    }, Modifier.fillMaxWidth(), enabled = analysis.canCalibrate && analysis.baseFullRangeKm != null) {
+                        Icon(Icons.Default.Tune, null); Spacer(Modifier.width(8.dp))
+                        Text("Kalibrieren")
+                    }
+                    val calHint = when {
+                        analysis.baseFullRangeKm == null -> "Mindestens zwei Volltankungen nötig."
+                        analysis.canCalibrate && analysis.lastEntry != null ->
+                            "Bereit für Tankvorgang vom ${dt(analysis.lastEntry.date)} (${f(analysis.lastEntry.km.toDouble(), 0)} km)."
+                        analysis.lastEntry?.type == "fuel" ->
+                            "Für den letzten Tankvorgang bereits kalibriert."
+                        else ->
+                            "Nur direkt nach einem Tankvorgang aktivierbar."
+                    }
+                    Text(calHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (calFactor != 1.0 || calAt > 0L) {
+                        TextButton({
+                            view.hap()
+                            st.resetCalibration(car.id)
+                            Toast.makeText(ctx, "Kalibrierung zurückgesetzt", Toast.LENGTH_SHORT).show()
+                        }, Modifier.fillMaxWidth()) {
+                            Text("Kalibrierung zurücksetzen")
+                        }
+                    }
+                }
+            }
+
+            // 3. Live-Benachrichtigungen
             DebugSection("Benachrichtigungen") {
                 DebugRow("Berechtigung", if (permGranted) "Erteilt" else "Fehlt (Android 13+)")
                 DebugRow("Kanal aktiv", if (ReminderNotifier.isChannelEnabled(ctx)) "Ja" else "Deaktiviert")
@@ -1095,22 +1241,52 @@ private fun deltaLabel(pct: Double): String =
                 }
             }
 
-            // 3. Entwicklungsdaten & Optionen
+            // 5. Entwicklungsdaten & Optionen
             DebugSection("dev options") {
                 DebugRow("App-Version", "${pi?.versionName ?: "?"} ($verCode)")
                 DebugRow("Android", "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.MODEL}")
                 DebugRow("Datenbank-Datei", "${st.storageSizeBytes()} Bytes (carfoo.json)")
                 DebugRow("Autos (aktiv / gesamt)", "$activeCars / ${st.cars.size}")
                 DebugRow("Einträge (aktiv / gesamt)", "$activeEntries / ${allEntries.size}")
+                DebugRow("Gelöschte Daten (Purge)", if (purgedCars + purgedEntries > 0) "$purgedCars Autos · $purgedEntries Einträge" else "Keine (lokal)")
                 DebugRow("Teilbetankungen", "$partialCount")
-                if (car != null) {
-                    val s = calc(car, allEntries)
+                if (car != null && analysis != null) {
+                    val s = calc(car, allEntries, dailyKmOverride = manualDailyKm, calFactor = calFactor)
                     val km = curKm(car, allEntries)
                     DebugRow("Auto-ID", car.id.take(8) + "…")
                     DebugRow("curKm / Segmente", "$km km / ${s.cons.size}")
                     DebugRow("Ø / Rest / Tanken", "${s.avg?.let { f(it) } ?: "-"} L · ${s.rem?.let { f(it, 0) } ?: "-"} km · ${s.refuel?.let { f(it, 0) } ?: "-"} km")
                     DebugRow("Aktive Erinnerungen", "${car.reminders.count { it.enabled }} / ${car.reminders.size}")
                 }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+                Text("Täglicher Verbrauch (km/Tag überschreiben)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                DebugRow(
+                    "Aktive Quelle",
+                    manualDailyKm?.let { "Manuell: ${f(it, 1)} km/Tag" }
+                        ?: analysis?.let { "Auto (${it.perDaySource}): ${f(it.effectivePerDay, 1)} km/Tag" }
+                        ?: "Automatisch"
+                )
+                Field(dailyKmInput, "Tagesfahrleistung (km/Tag)", dec = true, last = true) { dailyKmInput = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({
+                        val parsed = dailyKmInput.trim().replace(',', '.').toDoubleOrNull()
+                        if (parsed != null && parsed.isFinite() && parsed > 0.0) {
+                            st.setDailyKmOverride(dailyKmInput)
+                            view.hap(1)
+                            Toast.makeText(ctx, "Tagesverbrauch auf ${f(parsed, 1)} km/Tag gesetzt", Toast.LENGTH_SHORT).show()
+                        } else {
+                            view.hap(2)
+                            Toast.makeText(ctx, "Bitte eine Zahl > 0 eingeben", Toast.LENGTH_SHORT).show()
+                        }
+                    }, Modifier.weight(1f)) { Text("Übernehmen") }
+                    OutlinedButton({
+                        dailyKmInput = ""
+                        st.setDailyKmOverride("")
+                        view.hap()
+                        Toast.makeText(ctx, "Automatische Berechnung aktiv", Toast.LENGTH_SHORT).show()
+                    }, Modifier.weight(1f), enabled = manualDailyKm != null || dailyKmInput.isNotBlank()) { Text("Auto") }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
                 DebugRow("Rückblick-Fenster (${yearReviewWindowLabel()})", yearReviewTarget()?.toString() ?: "Inaktiv")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -1128,8 +1304,118 @@ private fun deltaLabel(pct: Double): String =
                     Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(8.dp))
                     Text("JSON-Daten kopieren")
                 }
+                OutlinedButton({
+                    view.hap(3)
+                    confirmPurge = true
+                }, Modifier.fillMaxWidth(),
+                    enabled = !purgeBusy && (purgedCars + purgedEntries > 0 || st.canSync()),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Icon(Icons.Default.DeleteForever, null); Spacer(Modifier.width(8.dp))
+                    Text(if (purgeBusy) "Entferne…" else "Gepurgete Daten entfernen")
+                }
             }
         }
+    }
+
+    if (showCalDialog && car != null && analysis != null && analysis.lastEntry != null) {
+        val targetEntry = analysis.lastEntry
+        val parsedKm = calInput.trim().replace(',', '.').toDoubleOrNull()
+        val factorPreview = parsedKm?.let { computeCalibrationFactor(car, allEntries, it, st.debugSmartAnalysis) }
+        AlertDialog(
+            onDismissRequest = { showCalDialog = false },
+            title = { Text("Restreichweite kalibrieren") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Gib die Restreichweite laut Bordcomputer direkt nach dem Tankvorgang vom ${dt(targetEntry.date)} (${f(targetEntry.km.toDouble(), 0)} km) ein.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Field(calInput, "Restreichweite laut Auto (km)", dec = true, last = true) { calInput = it }
+                    if (factorPreview != null) {
+                        Text(
+                            "Neuer Kalibrierungsfaktor: ${f(factorPreview, 2)}×",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (calInput.isNotBlank()) {
+                        Text(
+                            "Ungültiger Wert (bitte positive km-Angabe).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val kmVal = parsedKm ?: return@TextButton
+                    val nf = computeCalibrationFactor(car, allEntries, kmVal, st.debugSmartAnalysis) ?: return@TextButton
+                    st.setCalibration(car.id, targetEntry.id, nf, kmVal)
+                    view.hap(1)
+                    showCalDialog = false
+                    Toast.makeText(ctx, "Kalibriert (Faktor ${f(nf, 2)}×)", Toast.LENGTH_SHORT).show()
+                }, enabled = factorPreview != null) { Text("Speichern") }
+            },
+            dismissButton = {
+                TextButton({ showCalDialog = false }) { Text("Abbrechen") }
+            }
+        )
+    }
+
+    if (confirmPurge) {
+        AlertDialog(
+            onDismissRequest = { confirmPurge = false },
+            title = { Text("Gepurgete Daten endgültig entfernen?") },
+            text = {
+                Text(
+                    if (st.canSync())
+                        "Alle als gelöscht markierten Autos und Einträge (lokal: $purgedCars Autos, $purgedEntries Einträge) werden dauerhaft lokal und auf dem Server aus der Datenbank entfernt. Andere Geräte sollten anschließend neu synchronisiert werden."
+                    else
+                        "Alle als gelöscht markierten Autos und Einträge ($purgedCars Autos, $purgedEntries Einträge) werden dauerhaft aus der lokalen Datenbank (carfoo.json) entfernt."
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    confirmPurge = false
+                    purgeBusy = true
+                    scope.launch {
+                        val msg = if (st.canSync()) {
+                            val synced = st.syncNow()
+                            if (!synced) {
+                                view.hap(2)
+                                "Sync vor Purge fehlgeschlagen: ${st.status}"
+                            } else {
+                                try {
+                                    val (sc, se) = st.purgeServer()
+                                    val (lc, le) = st.purgeLocal()
+                                    view.hap(1)
+                                    "Entfernt · Server: $sc Autos / $se Einträge · Lokal: $lc Autos / $le Einträge"
+                                } catch (e: Exception) {
+                                    view.hap(2)
+                                    if (e.message == "HTTP 404") {
+                                        "Server unterstützt /api/purge noch nicht (Backend aktualisieren)"
+                                    } else {
+                                        "Server-Purge fehlgeschlagen: ${e.message}"
+                                    }
+                                }
+                            }
+                        } else {
+                            val (lc, le) = st.purgeLocal()
+                            view.hap(1)
+                            "Lokal entfernt: $lc Autos, $le Einträge"
+                        }
+                        purgeBusy = false
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text("Endgültig löschen")
+                }
+            },
+            dismissButton = {
+                TextButton({ confirmPurge = false }) { Text("Abbrechen") }
+            }
+        )
     }
 }
 
