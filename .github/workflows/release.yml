@@ -22,6 +22,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -212,10 +213,49 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      - name: Decode signing keystore
+        id: signing
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${SIGNING_KEY_BASE64}" ] && [ -n "${SIGNING_KEY_PASSWORD}" ] && [ -n "${SIGNING_KEY_ALIAS}" ]; then
+            printf '%s' "${SIGNING_KEY_BASE64}" | tr -d '[:space:]' | base64 -d > "${RUNNER_TEMP}/signing-key.jks"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Signed Release APK
+        if: steps.check.outputs.should_release == 'true' && steps.signing.outputs.enabled == 'true'
+        working-directory: android/carfoo
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/signing-key.jks
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_ALIAS_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Remove signing keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/signing-key.jks"
+
       - name: Prepare APK artifact
+        id: artifacts
         if: steps.check.outputs.should_release == 'true'
         run: |
           cp android/carfoo/app/build/outputs/apk/debug/app-debug.apk carfoo.app-debug.apk
+          if [ -f android/carfoo/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/carfoo/app/build/outputs/apk/release/app-release.apk carfoo.app-signed.apk
+            echo "has_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_signed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Commit version bump and push tag
         if: steps.check.outputs.should_release == 'true'
@@ -235,14 +275,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+          HAS_SIGNED: ${{ steps.artifacts.outputs.has_signed }}
         run: |
+          ASSETS=("carfoo.app-debug.apk")
+          if [ "${HAS_SIGNED}" = "true" ]; then
+            ASSETS+=("carfoo.app-signed.apk")
+          fi
           NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
           if [ -s "${NOTES_FILE}" ]; then
-            gh release create "$NEXT_VERSION" "carfoo.app-debug.apk" \
+            gh release create "$NEXT_VERSION" "${ASSETS[@]}" \
               --title "Version ${NEXT_VERSION}" \
               --notes-file "${NOTES_FILE}"
           else
-            gh release create "$NEXT_VERSION" "carfoo.app-debug.apk" \
+            gh release create "$NEXT_VERSION" "${ASSETS[@]}" \
               --title "Version ${NEXT_VERSION}" \
               --generate-notes
           fi

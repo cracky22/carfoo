@@ -11,3 +11,5 @@ __pycache__/
 android/carfoo/gradle/gradle-daemon-jvm.properties
 android/carfoo/app/release/
 .vscode
+*.jks
+*.keystore
