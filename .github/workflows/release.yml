@@ -42,6 +42,7 @@ jobs:
 
           echo "Latest release tag: ${LATEST_TAG:-none}"
           echo "Commits since last release: $COMMITS_SINCE_TAG"
+          echo "latest_tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
 
           if [ "$COMMITS_SINCE_TAG" -ge 10 ] || [ "${{ github.event_name == 'workflow_dispatch' && inputs.force }}" = "true" ]; then
             echo "should_release=true" >> "$GITHUB_OUTPUT"
@@ -85,8 +86,9 @@ jobs:
           )
 
           code_match = re.search(r'versionCode\s*=\s*(\d+)', content)
+          next_code = ""
           if code_match:
-              next_code = int(code_match.group(1)) + 1
+              next_code = str(int(code_match.group(1)) + 1)
               content = re.sub(
                   r'(versionCode\s*=\s*)\d+',
                   rf'\g<1>{next_code}',
@@ -99,8 +101,95 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"current_version={current_version}\n")
               out.write(f"next_version={next_version}\n")
+              out.write(f"next_code={next_code}\n")
 
-          print(f"Bumped version: {current_version} -> {next_version}")
+          print(f"Bumped version: {current_version} -> {next_version} (code {next_code})")
+          EOF
+
+      - name: Update changelog.xml
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+          NEXT_CODE: ${{ steps.version.outputs.next_code }}
+          PREVIOUS_TAG: ${{ steps.check.outputs.latest_tag }}
+          TARGET_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+          ARGS=(-f "tag_name=${NEXT_VERSION}" -f "target_commitish=${TARGET_SHA}")
+          if [ -n "${PREVIOUS_TAG}" ]; then
+            ARGS+=(-f "previous_tag_name=${PREVIOUS_TAG}")
+          fi
+          gh api "repos/${REPO}/releases/generate-notes" "${ARGS[@]}" --jq '.body' > "${NOTES_FILE}" || : > "${NOTES_FILE}"
+
+          python3 - <<'EOF'
+          import os
+          import re
+          import subprocess
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          notes_path = Path(os.environ["RUNNER_TEMP"]) / "release_notes.md"
+          changelog_path = Path("android/carfoo/app/src/main/res/xml/changelog.xml")
+          next_version = os.environ["NEXT_VERSION"]
+          next_code = os.environ.get("NEXT_CODE", "").strip()
+          previous_tag = os.environ.get("PREVIOUS_TAG", "").strip()
+
+          notes = notes_path.read_text(encoding="utf-8") if notes_path.exists() else ""
+          changes = []
+          for line in notes.splitlines():
+              m = re.match(r"^\s*[-*]\s+(.+?)\s*$", line)
+              if not m:
+                  continue
+              text = m.group(1)
+              text = re.sub(r"\s+in\s+https://\S+$", "", text)
+              text = re.sub(r"\s+by\s+@\S+$", "", text)
+              text = text.strip()
+              if text:
+                  changes.append(text)
+
+          if not changes:
+              rev_range = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
+              out = subprocess.check_output(
+                  ["git", "log", rev_range, "--no-merges", "--pretty=format:%s"],
+                  text=True,
+              )
+              for line in out.splitlines():
+                  text = line.strip()
+                  if text and not text.startswith("chore: release "):
+                      changes.append(text)
+
+          if not changes:
+              changes = [f"Version {next_version}"]
+
+          if changelog_path.exists():
+              tree = ET.parse(changelog_path)
+              root = tree.getroot()
+          else:
+              changelog_path.parent.mkdir(parents=True, exist_ok=True)
+              root = ET.Element("changelog")
+              tree = ET.ElementTree(root)
+
+          for existing in list(root.findall("release")):
+              if existing.get("version") == next_version or (next_code and existing.get("code") == next_code):
+                  root.remove(existing)
+
+          attrs = {"version": next_version}
+          if next_code:
+              attrs["code"] = next_code
+          release_el = ET.Element("release", attrs)
+          for item in changes:
+              change_el = ET.SubElement(release_el, "change")
+              change_el.text = item
+
+          root.insert(0, release_el)
+          ET.indent(tree, space="    ")
+          tree.write(changelog_path, encoding="utf-8", xml_declaration=True)
+          changelog_path.write_text(changelog_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+          print(f"Updated {changelog_path} for {next_version} (code {next_code}) with {len(changes)} changes")
           EOF
 
       - name: Set up JDK 17
@@ -135,7 +224,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add android/carfoo/app/build.gradle.kts
+          git add android/carfoo/app/build.gradle.kts android/carfoo/app/src/main/res/xml/changelog.xml
           git commit -m "chore: release Version ${NEXT_VERSION} [skip ci]"
           git tag "$NEXT_VERSION"
           git push origin HEAD:master
@@ -147,6 +236,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEXT_VERSION: ${{ steps.version.outputs.next_version }}
         run: |
-          gh release create "$NEXT_VERSION" "carfoo.app-debug.apk" \
-            --title "Version ${NEXT_VERSION}" \
-            --generate-notes
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+          if [ -s "${NOTES_FILE}" ]; then
+            gh release create "$NEXT_VERSION" "carfoo.app-debug.apk" \
+              --title "Version ${NEXT_VERSION}" \
+              --notes-file "${NOTES_FILE}"
+          else
+            gh release create "$NEXT_VERSION" "carfoo.app-debug.apk" \
+              --title "Version ${NEXT_VERSION}" \
+              --generate-notes
+          fi
