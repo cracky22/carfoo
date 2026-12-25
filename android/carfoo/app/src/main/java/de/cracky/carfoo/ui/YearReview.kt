@@ -33,14 +33,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val REVIEW_MONTH_INITIALS = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D")
 
@@ -56,12 +60,25 @@ fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -
     val gStart = colorResource(R.color.year_review_gradient_start)
     val gEnd = colorResource(R.color.year_review_gradient_end)
     val onC = colorResource(R.color.year_review_on_gradient)
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
     Box(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(listOf(gStart, gEnd)))
-            .clickable(onClick = onClick)
+            .clickable {
+                view.hap(3)
+                scope.launch {
+                    delay(90)
+                    view.hap(0)
+                    delay(65)
+                    view.hap(0)
+                    delay(80)
+                    view.hap(0)
+                }
+                onClick()
+            }
             .padding(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
