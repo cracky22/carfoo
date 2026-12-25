@@ -1,5 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
+    <release version="1.2.2" code="10">
+        <change>ADD: signing configuration for release builds in release workflow</change>
+    </release>
     <release version="1.2.1" code="9">
         <change>CHANGED: fixed laggy animation with shared element transitions</change>
         <change>CHANGED: enhance YearReviewBanners click interaction with haptic feedback</change>
