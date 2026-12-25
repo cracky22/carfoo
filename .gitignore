@@ -10,3 +10,4 @@ __pycache__/
 *.py[cod]
 android/carfoo/gradle/gradle-daemon-jvm.properties
 android/carfoo/app/release/
+.vscode
