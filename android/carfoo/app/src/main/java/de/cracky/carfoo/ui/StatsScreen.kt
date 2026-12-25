@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -112,18 +113,40 @@ fun LineChart(pts: List<Pair<Long, Double>>, unit: String) {
 
 @Composable
 fun StatCard(t: String, v: String, on: Boolean, mod: Modifier, click: () -> Unit) {
-    val p = MaterialTheme.colorScheme.primary
+    val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(
-        if (on) p.copy(alpha = .12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f),
+        if (on) cs.primaryContainer else cs.surfaceVariant.copy(alpha = .6f),
         tween(300),
         label = "c"
     )
+    val border by animateColorAsState(
+        if (on) cs.primary else cs.primary.copy(alpha = 0f),
+        tween(300),
+        label = "b"
+    )
+    val labelColor by animateColorAsState(
+        if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
+        tween(300),
+        label = "l"
+    )
+    val valueColor by animateColorAsState(
+        if (on) cs.onPrimaryContainer else cs.onSurface,
+        tween(300),
+        label = "v"
+    )
     val view = LocalView.current
-    Surface(onClick = { view.hap(); click() }, modifier = mod, shape = RoundedCornerShape(16.dp), color = bg) {
+    Surface(
+        onClick = { view.hap(); click() },
+        modifier = mod,
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        contentColor = valueColor,
+        border = BorderStroke(1.5.dp, border)
+    ) {
         Column(Modifier.padding(14.dp).heightIn(min = 56.dp)) {
-            Text(t, style = MaterialTheme.typography.labelMedium, color = if (on) p else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t, style = MaterialTheme.typography.labelMedium, color = labelColor)
             Spacer(Modifier.height(4.dp))
-            Text(v, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(v, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = valueColor)
         }
     }
 }
