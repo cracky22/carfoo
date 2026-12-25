@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 package de.cracky.carfoo
 
 import android.os.Bundle
@@ -7,13 +7,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -194,7 +198,15 @@ fun App(st: Store) {
     }
 
     Scaffold(
-        topBar = { if (tab < 2) TopBar(st, cars, car, { car?.let { reminderCar = it } }, { showDebug = true }) },
+        topBar = {
+            AnimatedVisibility(
+                tab < 2,
+                enter = expandVertically(tween(220), expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Top) + fadeOut(tween(150))
+            ) {
+                TopBar(st, cars, car, { car?.let { reminderCar = it } }, { showDebug = true })
+            }
+        },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 listOf(
@@ -237,17 +249,23 @@ fun App(st: Store) {
                     Toast.makeText(ctx, "Sync nicht eingerichtet (Einstellungen)", Toast.LENGTH_SHORT).show()
                 }
             }, Modifier.fillMaxSize()) {
-                AnimatedContent(
-                    tab,
-                    transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
-                    label = "tab"
-                ) { t ->
-                    when {
-                        t == 2 -> CarsScreen(st) { reminderCar = it }
-                        t == 3 -> SettingsScreen(st, car) { y -> reviewYear = y }
-                        car == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
-                        t == 0 -> Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y })
-                        else -> StatsScreen(st, car) { y -> reviewYear = y }
+                SharedTransitionLayout {
+                    AnimatedContent(
+                        tab,
+                        transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
+                        label = "tab"
+                    ) { t ->
+                        val reviewMod = Modifier.sharedElement(
+                            rememberSharedContentState("year_review"),
+                            animatedVisibilityScope = this
+                        )
+                        when {
+                            t == 2 -> CarsScreen(st) { reminderCar = it }
+                            t == 3 -> SettingsScreen(st, car) { y -> reviewYear = y }
+                            car == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
+                            t == 0 -> Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y }, reviewMod)
+                            else -> StatsScreen(st, car, reviewMod) { y -> reviewYear = y }
+                        }
                     }
                 }
             }

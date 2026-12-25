@@ -82,7 +82,8 @@ fun Timeline(
     car: Car,
     onEdit: (Entry) -> Unit,
     onOpenReminders: () -> Unit,
-    onOpenReview: (Int) -> Unit
+    onOpenReview: (Int) -> Unit,
+    reviewModifier: Modifier = Modifier
 ) {
     val allEntries = st.entries.toList()
     val list = chrono(allEntries.filter { it.carId == car.id && !it.del }).reversed()
@@ -97,7 +98,7 @@ fun Timeline(
     LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 100.dp)) {
         if (autoReview != null) {
             item(key = "year_review") {
-                YearReviewBanner(autoReview, Modifier.padding(start = 12.dp, bottom = 8.dp)) { onOpenReview(autoReview.year) }
+                YearReviewBanner(autoReview, Modifier.padding(start = 12.dp, bottom = 8.dp).then(reviewModifier)) { onOpenReview(autoReview.year) }
             }
         }
         if (dueRems.isNotEmpty()) {
