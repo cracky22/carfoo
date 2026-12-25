@@ -1,11 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
     <release version="1.2.1" code="9">
-        <change>CHANGED: try to fix laggy animation with shared element transitions</change>
-        <change>CHANGED: enhance YearReviewBanner click interaction with haptic feedback</change>
+        <change>CHANGED: fixed laggy animation with shared element transitions</change>
+        <change>CHANGED: enhance YearReviewBanners click interaction with haptic feedback</change>
         <change>CHANGED: update StatCard colors + add border on active for a better contrast</change>
-        <change>CHANGED: implement changelog with data from XML</change>
         <change>CHANGED: enhance release workflow to update changelog.xml and include version code in outputs</change>
+        <change>CHANGED: implement changelog with data from XML</change>
     </release>
     <release version="1.2.0" code="8">
         <change>Splashscreen-Animation beim App-Start</change>
