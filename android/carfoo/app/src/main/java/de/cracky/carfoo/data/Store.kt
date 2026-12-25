@@ -112,6 +112,12 @@ class Store(ctx: Context) {
     fun calReportedKm(carId: String): Double = sp.getFloat("cal_r_$carId", 0f).toDouble()
     fun calAt(carId: String): Long = sp.getLong("cal_t_$carId", 0L)
 
+    fun lastVersionCode(): Int = sp.getInt("last_ver_code", -1)
+
+    fun setLastVersionCode(code: Int) {
+        sp.edit().putInt("last_ver_code", code).apply()
+    }
+
     fun setCalibration(carId: String, entryId: String, factor: Double, reportedKm: Double) {
         val clamped = factor.coerceIn(CAL_FACTOR_RANGE)
         sp.edit()

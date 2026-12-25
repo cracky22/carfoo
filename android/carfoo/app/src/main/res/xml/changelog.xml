@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<changelog>
+    <release version="1.2.0" code="8">
+        <change>Splashscreen-Animation beim App-Start</change>
+        <change>Überarbeitete Übergänge beim Jahresrückblick</change>
+    </release>
+</changelog>
