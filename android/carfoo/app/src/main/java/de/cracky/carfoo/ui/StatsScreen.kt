@@ -129,7 +129,7 @@ fun StatCard(t: String, v: String, on: Boolean, mod: Modifier, click: () -> Unit
 }
 
 @Composable
-fun StatsScreen(st: Store, car: Car, onOpenReview: (Int) -> Unit) {
+fun StatsScreen(st: Store, car: Car, reviewModifier: Modifier = Modifier, onOpenReview: (Int) -> Unit) {
     val allEntries = st.entries.toList()
     // Recompose when calibration or debug options change
     val calVer = st.calVersion
@@ -201,7 +201,7 @@ fun StatsScreen(st: Store, car: Car, onOpenReview: (Int) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (autoReview != null) {
-            item { YearReviewBanner(autoReview, Modifier) { onOpenReview(autoReview.year) } }
+            item(key = "year_review") { YearReviewBanner(autoReview, reviewModifier) { onOpenReview(autoReview.year) } }
         }
         item {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
