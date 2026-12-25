@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
             Theme {
                 var showSplash by remember { mutableStateOf(b == null) }
                 Box(Modifier.fillMaxSize()) {
-                    App(st)
+                    App(st, showSplash)
                     if (showSplash) {
                         SplashOverlay { showSplash = false }
                     }
@@ -164,7 +164,7 @@ private fun SplashOverlay(onFinished: () -> Unit) {
 }
 
 @Composable
-fun App(st: Store) {
+fun App(st: Store, splashActive: Boolean = false) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val ctx = LocalContext.current
@@ -187,6 +187,8 @@ fun App(st: Store) {
     var reminderCar by remember { mutableStateOf<Car?>(null) }
     var reviewYear by remember { mutableStateOf<Int?>(null) }
     var showDebug by remember { mutableStateOf(false) }
+    var changelogReleases by remember { mutableStateOf<List<ChangelogRelease>>(emptyList()) }
+    var pendingVersionCode by remember { mutableIntStateOf(-1) }
     val cars = st.cars.filter { !it.del }
     val car = cars.find { it.id == st.sel } ?: cars.firstOrNull()
 
@@ -195,6 +197,24 @@ fun App(st: Store) {
         ReminderNotifier.scheduleDaily(ctx)
         ReminderNotifier.checkAndNotify(ctx, st.cars, st.entries)
         st.trySync(scope)
+        val (currentCode, currentName) = currentAppVersion(ctx)
+        val lastCode = st.lastVersionCode()
+        if (lastCode in 0 until currentCode) {
+            val pending = pendingChangelogReleases(
+                parseChangelog(ctx),
+                lastCode,
+                currentCode,
+                currentName
+            )
+            if (pending.isNotEmpty()) {
+                pendingVersionCode = currentCode
+                changelogReleases = pending
+            } else {
+                st.setLastVersionCode(currentCode)
+            }
+        } else if (currentCode > lastCode) {
+            st.setLastVersionCode(currentCode)
+        }
     }
 
     Scaffold(
@@ -292,6 +312,12 @@ fun App(st: Store) {
     }
     if (showDebug) {
         DebugSheet(st, car, scope) { showDebug = false }
+    }
+    if (!splashActive && changelogReleases.isNotEmpty()) {
+        ChangelogDialog(changelogReleases) {
+            if (pendingVersionCode >= 0) st.setLastVersionCode(pendingVersionCode)
+            changelogReleases = emptyList()
+        }
     }
 }
 
