@@ -27,7 +27,14 @@ class ApiClient(
             if (auth) onUnauthorized()
             throw Exception("Login nötig / falsche Daten")
         }
-        if (code != 200) throw Exception("HTTP $code")
+        if (code !in 200..299) {
+            val errMsg = runCatching { conn.errorStream?.bufferedReader()?.readText() }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { JSONObject(it).optString("error") }.getOrNull() }
+                ?.takeIf { it.isNotBlank() }
+            throw Exception(if (errMsg != null) "HTTP $code ($errMsg)" else "HTTP $code")
+        }
         return JSONObject(conn.inputStream.bufferedReader().readText())
     }
 
@@ -42,6 +49,16 @@ class ApiClient(
         val r = post("/api/purge", JSONObject(), auth = true)
         return r.optInt("cars", 0) to r.optInt("entries", 0)
     }
+
+    fun submitFeedback(isBug: Boolean, title: String, body: String): JSONObject =
+        post(
+            "/api/feedback",
+            JSONObject()
+                .put("isBug", isBug)
+                .put("title", title)
+                .put("body", body),
+            auth = true
+        )
 
     fun ping(): String {
         val target = baseUrl().trim().trimEnd('/') + "/"
