@@ -6,12 +6,16 @@ import json
 import os
 import secrets
 import sqlite3
+import urllib.error
+import urllib.request
 from contextlib import closing
 from flask import Flask, jsonify, request, send_from_directory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(HERE, "web")
 DB = os.environ.get("CARFOO_DB", os.path.join(HERE, "carfoo.db"))
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+GITHUB_REPO = os.environ.get("GITHUB_REPO", "cracky22/carfoo")
 MIN_PW = 8
 
 app = Flask(__name__)
@@ -165,6 +169,53 @@ def change_password():
         c.execute("delete from tokens where user=? and token!=?", (u, tok))
         c.commit()
     return jsonify(ok=True)
+
+
+@app.post("/api/feedback")
+def feedback():
+    u = cur_user()
+    if not u:
+        return jsonify(error="auth"), 401
+    if not GITHUB_TOKEN:
+        return jsonify(error="github_not_configured"), 503
+    j = request.get_json(force=True, silent=True) or {}
+    is_bug = j.get("isBug", False)
+    title = j.get("title", "")
+    body = j.get("body", "")
+    if not isinstance(is_bug, bool) or not isinstance(title, str) or not isinstance(body, str):
+        return jsonify(error="invalid"), 400
+    title = title.strip()
+    body = body.strip()
+    if not title or not body or len(title) > 200 or len(body) > 5000:
+        return jsonify(error="invalid_length"), 400
+    label = "bug" if is_bug else "enhancement"
+    payload = json.dumps(
+        {
+            "title": title,
+            "body": f"{body}\n\n---\n_Eingereicht über carfoo von `{u}`_",
+            "labels": [label],
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/issues",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "carfoo-backend",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return jsonify(ok=True, number=data.get("number"), url=data.get("html_url")), 201
+    except urllib.error.HTTPError as e:
+        return jsonify(error=f"github_http_{e.code}"), 502
+    except urllib.error.URLError:
+        return jsonify(error="github_unreachable"), 502
 
 
 if __name__ == "__main__":

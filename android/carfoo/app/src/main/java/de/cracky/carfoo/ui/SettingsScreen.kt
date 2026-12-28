@@ -1,5 +1,6 @@
 package de.cracky.carfoo
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,7 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     val scope = rememberCoroutineScope()
     var pw by remember { mutableStateOf("") }
     val view = LocalView.current
+    val ctx = LocalContext.current
 
     Column(
         Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
@@ -110,6 +114,19 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        OutlinedButton(
+            {
+                view.hap()
+                ctx.startActivity(Intent(ctx, FeedbackActivity::class.java))
+            },
+            Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.Feedback, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Feedback geben")
         }
     }
 }
