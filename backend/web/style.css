@@ -112,11 +112,80 @@ button.sec {
   border: 1px solid var(--l);
 }
 
+button.danger {
+  background: var(--err);
+  color: #fff;
+}
+
 button.sm {
   width: auto;
   min-height: 36px;
   padding: 6px 12px;
   font-size: 0.9em;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.tabs button {
+  margin: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--bg);
+  color: var(--t);
+  border: 1px solid var(--l);
+}
+
+.tabs button.on {
+  background: var(--p);
+  color: #fff;
+  border-color: var(--p);
+}
+
+.msg {
+  margin: 6px 0 0;
+  font-size: 0.92em;
+  color: var(--err);
+}
+
+.msg.ok {
+  color: var(--p);
+}
+
+.admin-scroll {
+  overflow-x: auto;
+}
+
+.admin-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-sub {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 12px;
+  margin: 10px 0;
+}
+
+.badge.admin {
+  background: color-mix(in srgb, var(--p) 22%, transparent);
+  color: var(--p);
+}
+
+.badge.me {
+  background: var(--l);
+  color: var(--t);
 }
 
 header select,

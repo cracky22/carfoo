@@ -5,7 +5,10 @@ let T = localStorage.t || "",
   selPt = -1,
   manualReviewYear = null,
   editingRem = null,
-  pwOpen = false;
+  pwOpen = false,
+  me = { user: "", isAdmin: false },
+  authMode = "login",
+  authConfig = { signupEnabled: true, minPw: 8 };
 
 function renderStatsCard(s) {
   const C = (t, v, k) =>
@@ -37,7 +40,15 @@ function renderEntriesTable(car, s) {
 function draw() {
   const A = $("#app");
   if (!T) {
-    A.innerHTML = `<main><div class=card style="max-width:360px;margin:12vh auto"><h2>carfoo</h2><input id=u placeholder=Benutzer><input id=pw type=password placeholder=Passwort><button onclick=login()>Anmelden</button><p id=err></p></div></main>`;
+    const showTabs = authConfig.signupEnabled;
+    const isSignup = showTabs && authMode == "signup";
+    const tabs = showTabs
+      ? `<div class=tabs><button class="${isSignup ? "" : "on"}" onclick="authMode='login';draw()">Anmelden</button><button class="${isSignup ? "on" : ""}" onclick="authMode='signup';draw()">Registrieren</button></div>`
+      : "";
+    const form = isSignup
+      ? `<input id=su placeholder="Benutzername (3–32 Zeichen)" autocomplete=username><input id=spw type=password placeholder="Passwort (min. ${authConfig.minPw} Zeichen)" autocomplete=new-password><input id=spw2 type=password placeholder="Passwort wiederholen" autocomplete=new-password><button onclick=signup()>Konto erstellen</button>`
+      : `<input id=u placeholder=Benutzer autocomplete=username><input id=pw type=password placeholder=Passwort autocomplete=current-password><button onclick=login()>Anmelden</button>`;
+    A.innerHTML = `<main><div class=card style="max-width:360px;margin:12vh auto"><h2>carfoo</h2>${tabs}${form}<p id=err class=msg></p></div></main>`;
     return;
   }
   const cars = D.cars.filter((c) => !c.del);
@@ -46,9 +57,10 @@ function draw() {
   const car = cars.find((c) => c.id == sel);
   const autoYear = yearReviewTarget();
   const activeReviewYear = autoYear || manualReviewYear;
-  let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;editingRem=null;draw()">${cars.map((c) => `<option value=${esc(c.id)} ${c.id == sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>${car ? f(curKm(car), 0) + " km" : ""}<span style=flex:1></span>${car ? `<button class=sm onclick="toggleReview()">Rückblick</button>` : ""}<button class="sm sec" onclick="pwOpen=!pwOpen;draw()">Passwort</button><button onclick="T='';localStorage.t='';draw()">Abmelden</button></header><main>`;
+  let h = `<header><b style="font-size:1.3em">carfoo</b><select onchange="sel=this.value;selPt=-1;editingRem=null;draw()">${cars.map((c) => `<option value=${esc(c.id)} ${c.id == sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>${car ? f(curKm(car), 0) + " km" : ""}<span style=flex:1></span>${car ? `<button class=sm onclick="toggleReview()">Rückblick</button>` : ""}${me.isAdmin ? `<button class="sm sec" onclick="toggleAdmin()">Admin</button>` : ""}<button class="sm sec" onclick="pwOpen=!pwOpen;draw()">Passwort</button><button onclick="logout()">Abmelden</button></header><main>`;
+  if (adminOpen && me.isAdmin) h += renderAdminPanel();
   if (pwOpen)
-    h += `<div class=card><b>Passwort ändern</b><input id=pwo type=password placeholder="Aktuelles Passwort" autocomplete=current-password><input id=pwn type=password placeholder="Neues Passwort (min. 8 Zeichen)" autocomplete=new-password><input id=pwn2 type=password placeholder="Neues Passwort wiederholen" autocomplete=new-password><div class=row><button onclick=changePw()>Speichern</button><button class="sm sec" onclick="pwOpen=false;draw()">Abbrechen</button></div><p id=pwm></p></div>`;
+    h += `<div class=card><b>Passwort ändern</b><input id=pwo type=password placeholder="Aktuelles Passwort" autocomplete=current-password><input id=pwn type=password placeholder="Neues Passwort (min. ${authConfig.minPw} Zeichen)" autocomplete=new-password><input id=pwn2 type=password placeholder="Neues Passwort wiederholen" autocomplete=new-password><div class=row><button onclick=changePw()>Speichern</button><button class="sm sec" onclick="pwOpen=false;draw()">Abbrechen</button></div><p id=pwm></p></div>`;
   if (car && activeReviewYear) h += renderYearReviewCard(car, activeReviewYear, autoYear);
   if (car) h += renderReminderAlertBanner(car);
   h += `<details class=card><summary>Auto hinzufügen</summary><input id=cn placeholder=Name><select id=cf><option>Super E5<option>Super E10<option>Super Plus<option>Diesel<option>LPG</select><input id=ct placeholder="Tankgröße (L)" inputmode=decimal><input id=ck placeholder=Kilometerstand inputmode=numeric><button onclick=addCar()>Speichern</button></details>`;
@@ -165,4 +177,9 @@ function del(id) {
 }
 
 addEventListener("resize", () => T && D.cars.length && chart());
-T ? sync().catch(() => draw()) : draw();
+fetchAuthConfig();
+if (T) {
+  fetchMe().then(() => T && sync().catch(() => draw()));
+} else {
+  draw();
+}
