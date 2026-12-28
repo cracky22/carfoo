@@ -39,17 +39,64 @@ async function api(p, b, a) {
     body: JSON.stringify(b || {}),
   });
   if (r.status == 401 && !a) {
-    T = "";
-    localStorage.t = "";
-    draw();
+    logout();
     throw 0;
   }
-  if (!r.ok) throw r.status;
+  if (!r.ok) {
+    if (a) {
+      let err = "";
+      try {
+        err = (await r.json()).error || "";
+      } catch {}
+      const e = new Error(err || String(r.status));
+      e.status = r.status;
+      e.code = err;
+      throw e;
+    }
+    throw r.status;
+  }
   return r.json();
+}
+
+async function fetchAuthConfig() {
+  try {
+    const r = await fetch("api/config");
+    if (!r.ok) return;
+    const cfg = await r.json();
+    authConfig = {
+      signupEnabled: !!cfg.signupEnabled,
+      minPw: cfg.minPw || 8,
+    };
+    if (!authConfig.signupEnabled && authMode == "signup") authMode = "login";
+    if (!T) draw();
+  } catch {}
+}
+
+async function fetchMe() {
+  if (!T) return;
+  try {
+    const r = await api("me", {}, 1);
+    me = { user: r.user, isAdmin: !!r.isAdmin };
+    if (!me.isAdmin) adminOpen = false;
+  } catch (e) {
+    if (e && e.status == 401) logout();
+  }
 }
 
 async function sync(a = {}) {
   D = await api("sync", { cars: a.cars || [], entries: a.entries || [] });
+  draw();
+}
+
+function logout() {
+  T = "";
+  localStorage.t = "";
+  me = { user: "", isAdmin: false };
+  adminOpen = false;
+  adminUsers = [];
+  adminMsg = "";
+  adminMsgOk = false;
+  pwOpen = false;
   draw();
 }
 
@@ -58,9 +105,51 @@ async function login() {
     const r = await api("login", { user: $("#u").value, password: $("#pw").value }, 1);
     T = r.token;
     localStorage.t = T;
+    me = { user: r.user || $("#u").value, isAdmin: !!r.isAdmin };
+    adminOpen = false;
+    pwOpen = false;
     await sync();
   } catch (e) {
-    $("#err").textContent = "Login fehlgeschlagen";
+    const el = $("#err");
+    if (el) el.textContent = "Login fehlgeschlagen";
+  }
+}
+
+async function signup() {
+  const user = ($("#su")?.value || "").trim(),
+    pw = $("#spw")?.value || "",
+    pw2 = $("#spw2")?.value || "",
+    el = $("#err");
+  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(user)) {
+    return void (el.textContent = "Benutzername: 3–32 Zeichen (A–Z, 0–9, _, ., -)");
+  }
+  if (pw != pw2) {
+    return void (el.textContent = "Passwörter stimmen nicht überein");
+  }
+  if (pw.length < authConfig.minPw) {
+    return void (el.textContent = `Passwort mindestens ${authConfig.minPw} Zeichen`);
+  }
+  try {
+    const r = await api("register", { user, password: pw }, 1);
+    T = r.token;
+    localStorage.t = T;
+    me = { user: r.user || user, isAdmin: !!r.isAdmin };
+    authMode = "login";
+    adminOpen = false;
+    pwOpen = false;
+    await sync();
+  } catch (e) {
+    const code = e && e.code;
+    el.textContent =
+      code == "user_exists"
+        ? "Benutzername ist bereits vergeben"
+        : code == "signup_disabled"
+          ? "Registrierung ist derzeit deaktiviert"
+          : code == "invalid_username"
+            ? "Ungültiger Benutzername (3–32 Zeichen: A–Z, 0–9, _, ., -)"
+            : code == "too_short"
+              ? `Passwort mindestens ${authConfig.minPw} Zeichen`
+              : "Registrierung fehlgeschlagen";
   }
 }
 
@@ -71,13 +160,16 @@ async function changePw() {
     m = $("#pwm");
   m.style.color = "var(--err)";
   if (n != n2) return void (m.textContent = "Neue Passwörter stimmen nicht überein");
-  if (n.length < 8) return void (m.textContent = "Mindestens 8 Zeichen (⌐■_■)");
+  if (n.length < authConfig.minPw)
+    return void (m.textContent = `Mindestens ${authConfig.minPw} Zeichen (⌐■_■)`);
   try {
     await api("password", { old: o, new: n }, 1);
     pwOpen = false;
     draw();
     alert("Passwort geändert. Andere Geräte müssen sich neu anmelden, sry (⚆_⚆)");
   } catch (e) {
-    m.textContent = e == 403 ? "Aktuelles Passwort falsch" : e == 400 ? "Passwort zu kurz" : "Fehler (else)";
+    const st = e && e.status ? e.status : e;
+    m.textContent =
+      st == 403 ? "Aktuelles Passwort falsch" : st == 400 ? "Passwort zu kurz" : "Fehler (else)";
   }
 }
