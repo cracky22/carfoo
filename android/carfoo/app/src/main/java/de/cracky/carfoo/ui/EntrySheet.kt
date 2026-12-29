@@ -63,7 +63,6 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
-private val ENTRY_TYPES = listOf("Tanken", "Ablesung", "Ausgabe")
 private val ENTRY_TYPE_IDS = listOf("fuel", "reading", "expense")
 
 fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
@@ -131,12 +130,21 @@ private fun persistEntry(
 fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: () -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
+    val ev = isElectric(car)
+    val entryTypes = remember(ev) { listOf(actionLabel(car), "Ablesung", "Ausgabe") }
+    val expenseCats = remember(ev, edit?.cat) {
+        buildList {
+            addAll(expenseCatsForCar(car))
+            val existing = edit?.cat
+            if (!existing.isNullOrBlank() && existing !in this) add(existing)
+        }
+    }
     var type by remember { mutableIntStateOf(when (edit?.type) { "reading" -> 1; "expense" -> 2; else -> 0 }) }
     var km by remember { mutableStateOf((edit?.km ?: curKm(car, st.entries)).toString()) }
     var lit by remember { mutableStateOf(if (edit != null && edit.liters > 0) f(edit.liters) else "") }
     var tot by remember { mutableStateOf(if (edit != null && edit.total > 0) f(edit.total) else "") }
     var ppl by remember { mutableStateOf("") }
-    var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: EXPENSE_CATS[0]) }
+    var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: expenseCats[0]) }
     var note by remember { mutableStateOf(edit?.note ?: "") }
     var full by remember { mutableStateOf(edit?.full ?: true) }
     val fuelOptions = remember(car.fuel, car.canUseE10, edit?.fuel) {
@@ -186,8 +194,8 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
         ) {
             Text(if (edit == null) "Neuer Eintrag" else "Eintrag bearbeiten", style = MaterialTheme.typography.titleLarge)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ENTRY_TYPES.forEachIndexed { i, s ->
-                    SegmentedButton(type == i, { view.hap(); type = i }, SegmentedButtonDefaults.itemShape(i, ENTRY_TYPES.size)) {
+                entryTypes.forEachIndexed { i, s ->
+                    SegmentedButton(type == i, { view.hap(); type = i }, SegmentedButtonDefaults.itemShape(i, entryTypes.size)) {
                         Text(s)
                     }
                 }
@@ -219,9 +227,9 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                                 }
                             }
                         }
-                        Field(lit, "Getankt (Liter)") { lit = it }
+                        Field(lit, if (ev) "Geladen (kWh)" else "Getankt (Liter)") { lit = it }
                         Field(tot, "Gesamtpreis (€)") { tot = it }
-                        Field(ppl, "Literpreis (€)", last = true) { ppl = it }
+                        Field(ppl, "${priceLabel(car)} (€)", last = true) { ppl = it }
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -232,10 +240,14 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("Voll getankt", style = MaterialTheme.typography.titleMedium)
+                                Text(if (ev) "Voll geladen" else "Voll getankt", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    if (full) "Tank wurde bis Stopp der Zapfpistole gefüllt."
-                                    else "Verbrauchsberechnung ab nächster Volltankung",
+                                    when {
+                                        full && ev -> "Akku wurde auf 100 % geladen."
+                                        full -> "Tank wurde bis Stopp der Zapfpistole gefüllt."
+                                        ev -> "Verbrauchsberechnung ab nächster Vollladung"
+                                        else -> "Verbrauchsberechnung ab nächster Volltankung"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -244,7 +256,7 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                         }
                         Text(
                             fuel?.takeIf { it.first > 0 }?.let {
-                                "= ${f(it.second / it.first, 3)} €/L · ${f(it.first)} L · ${f(it.second)} €"
+                                "= ${f(it.second / it.first, 3)} ${priceUnit(car)} · ${f(it.first)} ${energyUnit(car)} · ${f(it.second)} €"
                             } ?: "Zwei der drei Werte genügen.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -252,7 +264,7 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                     }
                     if (ty == 2) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EXPENSE_CATS.forEach { c ->
+                            expenseCats.forEach { c ->
                                 FilterChip(cat == c, { view.hap(); cat = c }, { Text(c) }, Modifier.height(48.dp))
                             }
                         }
