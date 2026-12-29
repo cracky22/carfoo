@@ -115,12 +115,13 @@ fun pendingChangelogReleases(
 @Composable
 fun ChangelogDialog(
     releases: List<ChangelogRelease>,
+    title: String = "Was ist neu?",
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
-        title = { Text("Was ist neu?") },
+        title = { Text(title) },
         text = {
             Column(
                 Modifier
@@ -129,23 +130,31 @@ fun ChangelogDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                releases.forEachIndexed { index, release ->
-                    if (index > 0) HorizontalDivider()
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            "Version ${release.version}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        release.changes.forEach { item ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    item,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
+                if (releases.isEmpty()) {
+                    Text(
+                        "Keine Release Notes verfügbar.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    releases.forEachIndexed { index, release ->
+                        if (index > 0) HorizontalDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "Version ${release.version}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            release.changes.forEach { item ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        item,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }

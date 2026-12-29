@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -85,6 +86,8 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
     var calInput by remember { mutableStateOf("") }
     var confirmPurge by remember { mutableStateOf(false) }
     var purgeBusy by remember { mutableStateOf(false) }
+    var showChangelog by remember { mutableStateOf(false) }
+    val allReleases = remember(ctx) { parseChangelog(ctx) }
 
     val allEntries = st.entries.toList()
     val purgedCars = st.cars.count { it.del }
@@ -155,6 +158,10 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
                 onConfirmPurge = {
                     view.hap(3)
                     confirmPurge = true
+                },
+                onShowChangelog = {
+                    view.hap()
+                    showChangelog = true
                 }
             )
         }
@@ -175,6 +182,14 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
                 showCalDialog = false
                 Toast.makeText(ctx, "Kalibriert (Faktor ${f(nf, 2)}×)", Toast.LENGTH_SHORT).show()
             }
+        )
+    }
+
+    if (showChangelog) {
+        ChangelogDialog(
+            releases = allReleases,
+            title = "Changelog",
+            onDismiss = { showChangelog = false }
         )
     }
 
@@ -411,7 +426,8 @@ private fun DevOptionsSection(
     purgedCars: Int,
     purgedEntries: Int,
     purgeBusy: Boolean,
-    onConfirmPurge: () -> Unit
+    onConfirmPurge: () -> Unit,
+    onShowChangelog: () -> Unit
 ) {
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -425,7 +441,7 @@ private fun DevOptionsSection(
     val partialCount = allEntries.count { !it.del && it.type == "fuel" && !it.full }
 
     DebugSection("dev options") {
-        DebugRow("App-Version", "${pi?.versionName ?: "?"} ($verCode)")
+        DebugRow("App-Version", "${pi?.versionName ?: "?"} ($verCode)", onClick = onShowChangelog)
         DebugRow("Android", "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.MODEL}")
         DebugRow("Kernel", "${Regex("""^(.+?-android\d+-\d+).*""").find(System.getProperty("os.version"))?.groupValues?.get(1)} (${Build.VERSION.SECURITY_PATCH})")
         DebugRow("Datenbank-Datei", "${st.storageSizeBytes()} Bytes (carfoo.json)")
@@ -608,15 +624,25 @@ private fun DebugSection(title: String, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun DebugRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+private fun DebugRow(label: String, value: String, onClick: (() -> Unit)? = null) {
+    val rowMod = if (onClick != null) {
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 2.dp)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Row(rowMod, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
             label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 8.dp)
         )
-        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
