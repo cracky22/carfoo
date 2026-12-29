@@ -46,7 +46,7 @@ function renderRemindersCard(car) {
   const kmNow = curKm(car);
   const hasTuv = rems.some((r) => r.kind == "tuv");
   const hasOil = rems.some((r) => r.kind == "oil");
-  let h = `<div class=card><div class=row style="justify-content:space-between"><b>Erinnerungen</b><div class=row>${!hasTuv ? `<button class="sm sec" onclick="presetRem('tuv')">+ TÜV (2 J.)</button>` : ""}${!hasOil ? `<button class="sm sec" onclick="presetRem('oil')">+ Ölwechsel</button>` : ""}<button class="sm sec" onclick="presetRem('custom')">+ Eigene</button></div></div>`;
+  let h = `<div class=card><div class=row style="justify-content:space-between"><b>Erinnerungen</b><div class=row>${!hasTuv ? `<button class="sm sec" onclick="presetRem('tuv')">+ TÜV (2 J.)</button>` : ""}${!hasOil && !isElectric(car) ? `<button class="sm sec" onclick="presetRem('oil')">+ Ölwechsel</button>` : ""}<button class="sm sec" onclick="presetRem('custom')">+ Eigene</button></div></div>`;
   if (!rems.length) h += `<p style="margin:8px 0 0"><small>Noch keine Erinnerungen eingerichtet.</small></p>`;
   rems.forEach((r) => {
     const st = evalReminder(r, kmNow);

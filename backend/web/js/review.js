@@ -56,13 +56,14 @@ function renderYearReviewCard(car, activeReviewYear, autoYear) {
   const closeBtn = !autoYear
     ? `<button class="sm sec" onclick="manualReviewYear=null;draw()">Schließen</button>`
     : "";
+  const ev = isElectric(car);
   const body = rv
     ? `<div class=g style="margin-top:10px">
         <div class=s><small>Gefahren</small><b>${f(rv.distKm, 0)} km</b></div>
-        <div class=s><small>Getankt</small><b>${rv.refuels}× · ${f(rv.liters)} L</b></div>
-        <div class=s><small>Ø Verbrauch</small><b>${rv.avgCons != null ? f(rv.avgCons) + " L/100km" : "–"}</b></div>
-        <div class=s><small>Ø Literpreis</small><b>${rv.avgPpl != null ? f(rv.avgPpl, 3) + " €/L" : "–"}</b></div>
-        <div class=s><small>Spritkosten</small><b>${f(rv.fuelCost)} €</b></div>
+        <div class=s><small>${ev ? "Geladen" : "Getankt"}</small><b>${rv.refuels}× · ${f(rv.liters)} ${energyUnit(car)}</b></div>
+        <div class=s><small>Ø Verbrauch</small><b>${rv.avgCons != null ? f(rv.avgCons) + " " + consUnit(car) : "–"}</b></div>
+        <div class=s><small>Ø ${priceLabel(car)}</small><b>${rv.avgPpl != null ? f(rv.avgPpl, 3) + " " + priceUnit(car) : "–"}</b></div>
+        <div class=s><small>${ev ? "Stromkosten" : "Spritkosten"}</small><b>${f(rv.fuelCost)} €</b></div>
         <div class=s><small>Ausgaben</small><b>${f(rv.expenseCost)} €</b></div>
         <div class=s><small>Gesamtkosten</small><b>${f(rv.totalCost)} €</b></div>
         <div class=s><small>Kosten / km</small><b>${rv.costPerKm != null ? f(rv.costPerKm) + " €" : "–"}</b></div>

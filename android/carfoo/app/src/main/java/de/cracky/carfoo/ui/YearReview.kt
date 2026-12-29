@@ -55,7 +55,8 @@ private fun deltaLabel(pct: Double): String =
     (if (pct > 0) "▲ +" else if (pct < 0) "▼ " else "• ") + f(pct, 0) + " %"
 
 @Composable
-fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun YearReviewBanner(car: Car, r: YearReview, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val ev = isElectric(car)
     // Farben stehen in res/values/colors.xml (hell) bzw. res/values-night/colors.xml (dunkel)
     val gStart = colorResource(R.color.year_review_gradient_start)
     val gEnd = colorResource(R.color.year_review_gradient_end)
@@ -96,8 +97,8 @@ fun YearReviewBanner(r: YearReview, modifier: Modifier = Modifier, onClick: () -
                 BannerStat("${f(r.distKm.toDouble(), 0)} km", "gefahren", Modifier.weight(1f))
                 BannerStat("${f(r.totalCost, 0)} €", "Gesamtkosten", Modifier.weight(1f))
                 BannerStat(
-                    r.avgCons?.let { "${f(it, 1)} L" } ?: "${r.refuels}×",
-                    if (r.avgCons != null) "Ø pro 100 km" else "getankt",
+                    r.avgCons?.let { "${f(it, 1)} ${energyUnit(car)}" } ?: "${r.refuels}×",
+                    if (r.avgCons != null) "Ø pro 100 km" else if (ev) "geladen" else "getankt",
                     Modifier.weight(1f)
                 )
             }
@@ -138,18 +139,19 @@ fun YearReviewDialog(car: Car, all: List<Entry>, year: Int, dismiss: () -> Unit)
                 if (r == null) {
                     Text("Für $shown liegen noch keine Einträge für ${car.name} vor.")
                 } else {
-                    ReviewHero(r)
+                    val ev = isElectric(car)
+                    ReviewHero(car, r)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ReviewTile("Strecke", "${f(r.distKm.toDouble(), 0)} km", pctDelta(r.distKm.toDouble(), r.prevDistKm?.toDouble()), Modifier.weight(1f))
-                        ReviewTile("Tankvorgänge", "${r.refuels}×", null, Modifier.weight(1f))
+                        ReviewTile(if (ev) "Ladevorgänge" else "Tankvorgänge", "${r.refuels}×", null, Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReviewTile("Ø Verbrauch", r.avgCons?.let { "${f(it)} L/100km" } ?: "-", null, Modifier.weight(1f))
-                        ReviewTile("Ø Literpreis", r.avgPpl?.let { "${f(it, 3)} €/L" } ?: "-", null, Modifier.weight(1f))
+                        ReviewTile("Ø Verbrauch", r.avgCons?.let { "${f(it)} ${consUnit(car)}" } ?: "-", null, Modifier.weight(1f))
+                        ReviewTile("Ø ${priceLabel(car)}", r.avgPpl?.let { "${f(it, 3)} ${priceUnit(car)}" } ?: "-", null, Modifier.weight(1f))
                     }
                     ReviewMonthChart(r.monthlyCosts)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReviewRow("Getankt gesamt", "${f(r.liters)} L")
+                        ReviewRow(if (ev) "Geladen gesamt" else "Getankt gesamt", "${f(r.liters)} ${energyUnit(car)}")
                         ReviewRow("Kosten pro km", r.costPerKm?.let { "${f(it)} €/km" } ?: "-")
                         r.topMonth?.let { ReviewRow("Teuerster Monat", it) }
                         ReviewRow("Einträge gesamt", "${r.entryCount}")
@@ -161,7 +163,7 @@ fun YearReviewDialog(car: Car, all: List<Entry>, year: Int, dismiss: () -> Unit)
 }
 
 @Composable
-private fun ReviewHero(r: YearReview) {
+private fun ReviewHero(car: Car, r: YearReview) {
     val cs = MaterialTheme.colorScheme
     val onC = cs.onPrimaryContainer
     val fuelShare = if (r.totalCost > 0) (r.fuelCost / r.totalCost).toFloat().coerceIn(0f, 1f) else 0f
@@ -185,7 +187,7 @@ private fun ReviewHero(r: YearReview) {
                 Box(Modifier.weight((1f - fuelShare).coerceAtLeast(.001f)).fillMaxHeight().background(onC.copy(alpha = .25f)))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Sprit ${f(r.fuelCost)} €", style = MaterialTheme.typography.labelSmall, color = onC)
+                Text("${if (isElectric(car)) "Strom" else "Sprit"} ${f(r.fuelCost)} €", style = MaterialTheme.typography.labelSmall, color = onC)
                 Text("Sonstiges ${f(r.expenseCost)} €", style = MaterialTheme.typography.labelSmall, color = onC)
             }
         }

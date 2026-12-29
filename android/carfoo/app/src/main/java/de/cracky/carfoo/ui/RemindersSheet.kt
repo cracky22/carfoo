@@ -124,7 +124,7 @@ fun RemindersSheet(st: Store, car: Car, scope: CoroutineScope, close: () -> Unit
                         isNew = true
                     }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("TÜV") }
                 }
-                if (!hasOil) {
+                if (!hasOil && !isElectric(car)) {
                     FilledTonalButton({
                         view.hap()
                         val lastOil = st.entries
