@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.TimeZone
 
-val FUELS = listOf("Super E5", "Super E10", "Super Plus", "Diesel", "LPG")
+val FUELS = listOf("Super E5", "Super E10", "Super Plus", "Diesel", "LPG", ELECTRIC_FUEL)
 
 /** Haptik: 0 = Tick, 1 = Bestätigung, 2 = Ablehnung, 3 = langer Klick */
 fun View.hap(kind: Int = 0) {

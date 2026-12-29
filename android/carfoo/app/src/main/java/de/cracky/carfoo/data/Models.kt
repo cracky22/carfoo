@@ -3,6 +3,20 @@ package de.cracky.carfoo
 import java.util.UUID
 
 val EXPENSE_CATS = listOf("Reifen", "Reparatur", "Ölwechsel", "TÜV", "Sonstiges")
+const val ELECTRIC_FUEL = "Elektro"
+
+fun isElectric(car: Car): Boolean = car.fuel == ELECTRIC_FUEL
+
+fun energyUnit(car: Car): String = if (isElectric(car)) "kWh" else "L"
+fun energyUnitLong(car: Car): String = if (isElectric(car)) "kWh" else "Liter"
+fun consUnit(car: Car): String = if (isElectric(car)) "kWh/100km" else "L/100km"
+fun priceUnit(car: Car): String = if (isElectric(car)) "€/kWh" else "€/L"
+fun capacityShort(car: Car): String = if (isElectric(car)) "Akku" else "Tank"
+fun actionLabel(car: Car): String = if (isElectric(car)) "Laden" else "Tanken"
+fun priceLabel(car: Car): String = if (isElectric(car)) "kWh-Preis" else "Literpreis"
+fun partialLabel(car: Car): String = if (isElectric(car)) "Teilladung" else "Teilbetankung"
+fun expenseCatsForCar(car: Car): List<String> =
+    if (isElectric(car)) EXPENSE_CATS.filterNot { it == "Ölwechsel" } else EXPENSE_CATS
 
 data class Reminder(
     val id: String = UUID.randomUUID().toString(),
