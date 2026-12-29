@@ -117,7 +117,7 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
                 Text("Debug-Menü", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
 
-            SmartAnalysisSection(st, analysis)
+            SmartAnalysisSection(st, car, analysis)
 
             if (car != null && analysis != null) {
                 CalibrationSection(
@@ -199,9 +199,12 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
 }
 
 @Composable
-private fun SmartAnalysisSection(st: Store, analysis: SmartFuelAnalysis?) {
+private fun SmartAnalysisSection(st: Store, car: Car?, analysis: SmartFuelAnalysis?) {
     val view = LocalView.current
-    DebugSection("Tank-Analyse") {
+    val ev = car != null && isElectric(car)
+    val cUnit = if (ev) "kWh/100km" else "L/100km"
+    val eUnit = if (ev) "kWh" else "L"
+    DebugSection(if (ev) "Lade-Analyse" else "Tank-Analyse") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text("Nutzerdaten-Analyse", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -218,24 +221,24 @@ private fun SmartAnalysisSection(st: Store, analysis: SmartFuelAnalysis?) {
             DebugRow("Datenbasis", analysis.confidence)
             DebugRow(
                 "Ø Verbrauch (gesamt / gew.)",
-                "${analysis.simpleAvg?.let { f(it) } ?: "-"} / ${analysis.smartAvg?.let { f(it) } ?: "-"} L/100km"
+                "${analysis.simpleAvg?.let { f(it) } ?: "-"} / ${analysis.smartAvg?.let { f(it) } ?: "-"} $cUnit"
             )
-            analysis.consStdDev?.let { DebugRow("Schwankung (Streuung)", "±${f(it)} L/100km") }
+            analysis.consStdDev?.let { DebugRow("Schwankung (Streuung)", "±${f(it)} $cUnit") }
             DebugRow("Fahrleistung (${analysis.perDaySource})", "${f(analysis.effectivePerDay, 1)} km/Tag")
             DebugRow("Gesamt-Ø / Aktuell", "${f(analysis.overallPerDay, 1)} / ${analysis.recentPerDay?.let { f(it, 1) } ?: "-"} km/Tag")
-            analysis.typicalFillLiters?.let { DebugRow("Typische Tankmenge", "${f(it, 1)} L") }
+            analysis.typicalFillLiters?.let { DebugRow(if (ev) "Typische Lademenge" else "Typische Tankmenge", "${f(it, 1)} $eUnit") }
             if (analysis.reserveLiters != null && analysis.reserveKm != null) {
-                DebugRow("Reservepuffer", "${f(analysis.reserveLiters, 1)} L (~${f(analysis.reserveKm, 0)} km)")
+                DebugRow("Reservepuffer", "${f(analysis.reserveLiters, 1)} $eUnit (~${f(analysis.reserveKm, 0)} km)")
             }
             val nextRefuelStr = when (val rf = analysis.refuelNowKm) {
                 null -> "-"
-                else -> if (rf <= 0.0) "Jetzt tanken!" else "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { " (ca. ${dt(it)})" } ?: "")
+                else -> if (rf <= 0.0) (if (ev) "Jetzt laden!" else "Jetzt tanken!") else "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { " (ca. ${dt(it)})" } ?: "")
             }
             val emptyStr = analysis.remNowKm?.let {
                 "in ~${f(it, 0)} km" + (analysis.emptyDate?.let { d -> " (ca. ${dt(d)})" } ?: "")
             } ?: "-"
-            DebugRow("Nächstes Tanken (heute)", nextRefuelStr)
-            DebugRow("Tank leer (heute ca.)", emptyStr)
+            DebugRow(if (ev) "Nächstes Laden (heute)" else "Nächstes Tanken (heute)", nextRefuelStr)
+            DebugRow(if (ev) "Akku leer (heute ca.)" else "Tank leer (heute ca.)", emptyStr)
         }
     }
 }
@@ -439,8 +442,8 @@ private fun DevOptionsSection(
             DebugRow("Auto-ID", car.id.take(8) + "…")
             DebugRow("curKm / Segmente", "$km km / ${s.cons.size}")
             DebugRow(
-                "Ø / Rest / Tanken",
-                "${s.avg?.let { f(it) } ?: "-"} L · ${s.rem?.let { f(it, 0) } ?: "-"} km · ${s.refuel?.let { f(it, 0) } ?: "-"} km"
+                "Ø / Rest / ${actionLabel(car)}",
+                "${s.avg?.let { f(it) } ?: "-"} ${energyUnit(car)} · ${s.rem?.let { f(it, 0) } ?: "-"} km · ${s.refuel?.let { f(it, 0) } ?: "-"} km"
             )
             DebugRow("Aktive Erinnerungen", "${car.reminders.count { it.enabled }} / ${car.reminders.size}")
         }

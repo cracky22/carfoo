@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ElectricCar
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -123,7 +124,7 @@ fun CarDialog(car: Car?, dismiss: () -> Unit, onDelete: (() -> Unit)?, save: (Ca
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Field(tank, "Tankgröße (Liter)") { tank = it }
+                Field(tank, if (fuel == ELECTRIC_FUEL) "Akkugröße (kWh)" else "Tankgröße (Liter)") { tank = it }
                 Field(km, "Aktueller Kilometerstand", false, last = true) { km = it }
             }
         }
@@ -149,11 +150,16 @@ fun CarsScreen(st: Store, onReminders: (Car) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Default.DirectionsCar, null, Modifier.size(28.dp), MaterialTheme.colorScheme.primary)
+                    Icon(
+                        if (isElectric(c)) Icons.Default.ElectricCar else Icons.Default.DirectionsCar,
+                        null,
+                        Modifier.size(28.dp),
+                        MaterialTheme.colorScheme.primary
+                    )
                     Column(Modifier.weight(1f)) {
                         Text(c.name, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "${carFuelSummary(c)} · Tank ${f(c.tank, 0)} L · ${f(curKm(c, st.entries).toDouble(), 0)} km",
+                            "${carFuelSummary(c)} · ${capacityShort(c)} ${f(c.tank, 0)} ${energyUnit(c)} · ${f(curKm(c, st.entries).toDouble(), 0)} km",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -179,18 +179,19 @@ fun StatsScreen(st: Store, car: Car, reviewModifier: Modifier = Modifier, onOpen
         else -> s.kms
     }
     val (unit, title) = when (metric) {
-        "cons" -> "L/100km" to "Verbrauch"
-        "ppl" -> "€/L" to "Literpreis"
+        "cons" -> consUnit(car) to "Verbrauch"
+        "ppl" -> priceUnit(car) to priceLabel(car)
         "cost" -> "€" to "Kosten pro Monat"
         else -> "km" to "Kilometerstand"
     }
     fun fmt(v: Double?, u: String, d: Int = 2) = v?.let { "${f(it, d)} $u" } ?: "-"
 
+    val ev = isElectric(car)
     val nextRefuelText = if (analysis != null) {
         val rf = analysis.refuelNowKm
         when {
             rf == null -> "-"
-            rf <= 0.0 -> "Jetzt tanken!"
+            rf <= 0.0 -> if (ev) "Jetzt laden!" else "Jetzt tanken!"
             else -> "in ~${f(rf, 0)} km" + (analysis.refuelDate?.let { "\nca. ${dt(it)}" } ?: "")
         }
     } else {
@@ -207,16 +208,18 @@ fun StatsScreen(st: Store, car: Car, reviewModifier: Modifier = Modifier, onOpen
     }
     val autoReview = st.activeReviewYear(car, allEntries)?.let { calcYearReview(car, allEntries, it) }
     val calSuffix = if (calFactor != 1.0) " (Kal.)" else ""
+    val nextLabel = if (ev) "Nächstes Laden" else "Nächstes Tanken"
+    val emptyLabel = if (ev) "Akku leer ca." else "Tank leer ca."
     val cards = listOf(
-        Triple(if (smartOn) "Ø Verbrauch (gew.)" else "Ø Verbrauch", fmt(analysis?.smartAvg ?: s.avg, "L/100km"), "cons"),
-        Triple("Letzter Verbrauch", fmt(s.cons.lastOrNull()?.second, "L/100km"), "cons"),
-        Triple("Ø Literpreis", fmt(s.ppl.map { it.second }.average().takeIf { !it.isNaN() }, "€/L", 3), "ppl"),
+        Triple(if (smartOn) "Ø Verbrauch (gew.)" else "Ø Verbrauch", fmt(analysis?.smartAvg ?: s.avg, consUnit(car)), "cons"),
+        Triple("Letzter Verbrauch", fmt(s.cons.lastOrNull()?.second, consUnit(car)), "cons"),
+        Triple("Ø ${priceLabel(car)}", fmt(s.ppl.map { it.second }.average().takeIf { !it.isNaN() }, priceUnit(car), 3), "ppl"),
         Triple("Kosten gesamt", fmt(s.total, "€"), "cost"),
         Triple("Kosten pro km", fmt(s.perKm, "€"), "cost"),
         Triple("Kilometerstand", "${f(curKm(car, allEntries).toDouble(), 0)} km", "km"),
         Triple("Gesamtstrecke", "${f(s.dist.toDouble(), 0)} km", "km"),
-        Triple((if (smartOn) "Nächstes Tanken*" else "Nächstes Tanken") + calSuffix, nextRefuelText, "km"),
-        Triple((if (smartOn) "Tank leer ca.*" else "Tank leer ca.") + calSuffix, emptyText, "km")
+        Triple((if (smartOn) "$nextLabel*" else nextLabel) + calSuffix, nextRefuelText, "km"),
+        Triple((if (smartOn) "$emptyLabel*" else emptyLabel) + calSuffix, emptyText, "km")
     )
 
     LazyColumn(
@@ -224,7 +227,7 @@ fun StatsScreen(st: Store, car: Car, reviewModifier: Modifier = Modifier, onOpen
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (autoReview != null) {
-            item(key = "year_review") { YearReviewBanner(autoReview, reviewModifier) { onOpenReview(autoReview.year) } }
+            item(key = "year_review") { YearReviewBanner(car, autoReview, reviewModifier) { onOpenReview(autoReview.year) } }
         }
         item {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {

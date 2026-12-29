@@ -201,4 +201,31 @@ class CarfooCalcTest {
         assertEquals("Super E5", fuelLabel(e5WithE10, legacyEntry))
         assertEquals("Super E10", fuelLabel(e5WithE10, e10Entry))
     }
+
+    @Test
+    fun electricCarUsesKwhUnitsAndCalculatesConsumptionAndRange() {
+        val ev = Car(id = "ev1", name = "EV", fuel = ELECTRIC_FUEL, tank = 75.0, km = 1000)
+        assertTrue(isElectric(ev))
+        assertEquals("kWh", energyUnit(ev))
+        assertEquals("kWh/100km", consUnit(ev))
+        assertEquals("€/kWh", priceUnit(ev))
+        assertEquals(listOf(ELECTRIC_FUEL), allowedFuelsForCar(ev))
+        assertEquals(ELECTRIC_FUEL, carFuelSummary(ev))
+        assertFalse(expenseCatsForCar(ev).contains("Ölwechsel"))
+
+        val entries = listOf(
+            Entry(id = "c1", carId = "ev1", type = "fuel", date = ts(2026, 1, 1), km = 1000, liters = 40.0, total = 16.0, full = true),
+            Entry(id = "c2", carId = "ev1", type = "fuel", date = ts(2026, 1, 10), km = 1200, liters = 15.0, total = 6.0, full = false),
+            Entry(id = "c3", carId = "ev1", type = "fuel", date = ts(2026, 1, 20), km = 1500, liters = 60.0, total = 24.0, full = true)
+        )
+        // (15 + 60) / (1500 - 1000) * 100 = 15.0 kWh/100km; full range = 75 / 15 * 100 = 500 km
+        val s = calc(ev, entries)
+        assertEquals(15.0, s.avg!!, 0.001)
+        assertEquals(500.0, s.rem!!, 0.1)
+
+        val rev = calcYearReview(ev, entries, 2026)!!
+        assertEquals(115.0, rev.liters, 0.001)
+        assertEquals(15.0, rev.avgCons!!, 0.001)
+        assertEquals(0.4, rev.avgPpl!!, 0.001)
+    }
 }

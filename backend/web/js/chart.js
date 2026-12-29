@@ -1,7 +1,8 @@
 function chart() {
   const cv = $("#cv"),
+    car = D.cars.find((c) => c.id == sel),
     pts = calc()[met],
-    u = { cons: "L/100km", ppl: "€/L", cost: "€", km: "km" }[met];
+    u = { cons: consUnit(car), ppl: priceUnit(car), cost: "€", km: "km" }[met];
   const r = devicePixelRatio || 1,
     W = cv.clientWidth,
     H = cv.clientHeight;

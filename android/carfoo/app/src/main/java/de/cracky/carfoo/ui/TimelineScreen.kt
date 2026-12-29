@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.HorizontalDivider
@@ -98,7 +99,7 @@ fun Timeline(
     LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 100.dp)) {
         if (autoReview != null) {
             item(key = "year_review") {
-                YearReviewBanner(autoReview, Modifier.padding(start = 12.dp, bottom = 8.dp).then(reviewModifier)) { onOpenReview(autoReview.year) }
+                YearReviewBanner(car, autoReview, Modifier.padding(start = 12.dp, bottom = 8.dp).then(reviewModifier)) { onOpenReview(autoReview.year) }
             }
         }
         if (dueRems.isNotEmpty()) {
@@ -110,6 +111,7 @@ fun Timeline(
         groups.forEach { (m, es) ->
             item(key = "m$m") {
                 MonthHeaderRow(
+                    car = car,
                     month = m,
                     entries = es,
                     avgCons = es.mapNotNull { cm[it.id] }.average().takeIf { !it.isNaN() },
@@ -136,6 +138,7 @@ fun Timeline(
 
 @Composable
 private fun MonthHeaderRow(
+    car: Car,
     month: String,
     entries: List<Entry>,
     avgCons: Double?,
@@ -153,7 +156,7 @@ private fun MonthHeaderRow(
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(month, style = MaterialTheme.typography.titleSmall)
-                    avgCons?.let { Text("Ø ${f(it)} L/100km", style = MaterialTheme.typography.bodySmall, color = subCol) }
+                    avgCons?.let { Text("Ø ${f(it)} ${consUnit(car)}", style = MaterialTheme.typography.bodySmall, color = subCol) }
                 }
                 Text("${f(entries.sumOf { it.total })} €", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
@@ -172,14 +175,14 @@ private fun TimelineEntryRow(
     val sub = MaterialTheme.typography.bodyMedium
     val subCol = MaterialTheme.colorScheme.onSurfaceVariant
     val (col, ic) = when (entry.type) {
-        "fuel" -> OR to Icons.Default.LocalGasStation
+        "fuel" -> OR to if (isElectric(car)) Icons.Default.EvStation else Icons.Default.LocalGasStation
         "reading" -> PINK to Icons.Default.Speed
         else -> RED to Icons.Default.Build
     }
     val kmT = "${f(entry.km.toDouble(), 0)} km"
     RoadRow(modifier, col, ic, onClick) {
         Row(Modifier.weight(1f).padding(vertical = 12.dp, horizontal = 12.dp)) {
-            // links: Art, Kilometer, Liter, Literpreis
+            // links: Art, Kilometer, Menge, Einheitspreis
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
                 Text(
                     when (entry.type) {
@@ -192,11 +195,11 @@ private fun TimelineEntryRow(
                 when (entry.type) {
                     "fuel" -> {
                         Text(
-                            kmT + (cons?.let { " · ${f(it)} L/100km" } ?: if (!entry.full) " · Teilbetankung" else ""),
+                            kmT + (cons?.let { " · ${f(it)} ${consUnit(car)}" } ?: if (!entry.full) " · ${partialLabel(car)}" else ""),
                             style = sub,
                             color = subCol
                         )
-                        Text("${f(entry.liters)} L · ${f(entry.total / entry.liters, 3)} €/L", style = sub, color = subCol)
+                        Text("${f(entry.liters)} ${energyUnit(car)} · ${f(entry.total / entry.liters, 3)} ${priceUnit(car)}", style = sub, color = subCol)
                     }
                     "expense" -> Text(kmT + if (entry.note.isNotBlank()) " · ${entry.note}" else "", style = sub, color = subCol)
                     else -> Text(kmT, style = sub, color = subCol)

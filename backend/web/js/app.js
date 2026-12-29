@@ -12,7 +12,32 @@ let T = localStorage.t || "",
   authMode = "login",
   authConfig = { signupEnabled: true, minPw: 8 };
 
-const FUEL_TYPES = ["Super E5", "Super E10", "Super Plus", "Diesel", "LPG"];
+const FUEL_TYPES = ["Super E5", "Super E10", "Super Plus", "Diesel", "LPG", "Elektro"];
+const ELECTRIC_FUEL = "Elektro";
+
+function isElectric(car) {
+  return !!car && car.fuel == ELECTRIC_FUEL;
+}
+
+function energyUnit(car) {
+  return isElectric(car) ? "kWh" : "L";
+}
+
+function consUnit(car) {
+  return isElectric(car) ? "kWh/100km" : "L/100km";
+}
+
+function priceUnit(car) {
+  return isElectric(car) ? "€/kWh" : "€/L";
+}
+
+function priceLabel(car) {
+  return isElectric(car) ? "kWh-Preis" : "Literpreis";
+}
+
+function capacityPlaceholder(fuel) {
+  return fuel == ELECTRIC_FUEL ? "Akkugröße (kWh)" : "Tankgröße (L)";
+}
 
 function allowedFuels(car) {
   if (car.fuel == "Super E10") return ["Super E10", "Super E5"];
@@ -40,7 +65,8 @@ function fuelSelectOptions(selected) {
   return FUEL_TYPES.map((x) => `<option ${x == selected ? "selected" : ""}>${esc(x)}</option>`).join("");
 }
 
-function renderStatsCard(s) {
+function renderStatsCard(car, s) {
+  const ev = isElectric(car);
   const C = (t, v, k) =>
       `<div class="s ${met == k ? "on" : ""}" onclick="met='${k}';selPt=-1;draw()"><small>${t}</small><b>${v}</b></div>`,
     n = (v, u, d = 2) => (v == null ? "–" : f(v, d) + " " + u);
@@ -48,19 +74,24 @@ function renderStatsCard(s) {
     s.rem != null && s.perDay > 0
       ? " · " + dt(Date.now() + (s.rem / s.perDay) * MS_PER_DAY)
       : "";
-  return `<div class=card><div id=sv style="color:var(--p);font-weight:600;min-height:24px"></div><canvas id=cv></canvas><div class=g>${C("Ø Verbrauch", n(s.avg, "L/100km"), "cons")}${C("Ø Literpreis", n(s.ppl.length ? s.ppl.reduce((a, p) => a + p[1], 0) / s.ppl.length : null, "€/L", 3), "ppl")}${C("Kosten gesamt", n(s.tot, "€"), "cost")}${C("Kosten pro km", n(s.perKm, "€"), "cost")}${C("Nächstes Tanken", s.refuel != null ? "in ~" + f(Math.max(0, s.refuel), 0) + " km" : "–", "km")}${C("Tank leer ca.", s.rem != null ? "in ~" + f(Math.max(0, s.rem), 0) + " km" + days : "–", "km")}</div></div>`;
+  return `<div class=card><div id=sv style="color:var(--p);font-weight:600;min-height:24px"></div><canvas id=cv></canvas><div class=g>${C("Ø Verbrauch", n(s.avg, consUnit(car)), "cons")}${C("Ø " + priceLabel(car), n(s.ppl.length ? s.ppl.reduce((a, p) => a + p[1], 0) / s.ppl.length : null, priceUnit(car), 3), "ppl")}${C("Kosten gesamt", n(s.tot, "€"), "cost")}${C("Kosten pro km", n(s.perKm, "€"), "cost")}${C(ev ? "Nächstes Laden" : "Nächstes Tanken", s.refuel != null ? "in ~" + f(Math.max(0, s.refuel), 0) + " km" : "–", "km")}${C(ev ? "Akku leer ca." : "Tank leer ca.", s.rem != null ? "in ~" + f(Math.max(0, s.rem), 0) + " km" + days : "–", "km")}</div></div>`;
 }
 
 function renderEntryForm(car) {
+  const ev = isElectric(car);
   const opts = allowedFuels(car);
   const fuelField =
     opts.length > 1
       ? `<select id=efuel>${opts.map((x) => `<option ${x == car.fuel ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`
       : "";
-  return `<div class=card><b>Neuer Eintrag</b><select id=et onchange=ef()><option value=fuel>Tanken<option value=reading>Ablesung<option value=expense>Ausgabe</select><input id=ek placeholder="Kilometerstand" inputmode=numeric value=${curKm(car)}><input id=ed type=date value=${isoDate()}><span id=ff>${fuelField}<input id=el placeholder="Liter" inputmode=decimal><input id=eg placeholder="Gesamtpreis (€)" inputmode=decimal><input id=ep placeholder="Literpreis (€)" inputmode=decimal><label style=display:flex;gap:8px;align-items:center><input type=checkbox id=ev checked style=width:auto> Voll getankt</label><small>Zwei der drei Werte genügen. Ohne Haken = Teilbetankung: Verbrauch wird erst ab der nächsten Volltankung berechnet.</small></span><span id=fx hidden><select id=ec><option>Reifen<option>Reparatur<option>Ölwechsel<option>TÜV<option>Sonstiges</select><input id=eg2 placeholder="Kosten (€)" inputmode=decimal><input id=en placeholder=Notiz></span><button onclick=addE()>Speichern</button></div>`;
+  const catOpts = (ev ? ["Reifen", "Reparatur", "TÜV", "Sonstiges"] : ["Reifen", "Reparatur", "Ölwechsel", "TÜV", "Sonstiges"])
+    .map((c) => `<option>${c}`)
+    .join("");
+  return `<div class=card><b>Neuer Eintrag</b><select id=et onchange=ef()><option value=fuel>${ev ? "Laden" : "Tanken"}<option value=reading>Ablesung<option value=expense>Ausgabe</select><input id=ek placeholder="Kilometerstand" inputmode=numeric value=${curKm(car)}><input id=ed type=date value=${isoDate()}><span id=ff>${fuelField}<input id=el placeholder="${ev ? "Geladen (kWh)" : "Liter"}" inputmode=decimal><input id=eg placeholder="Gesamtpreis (€)" inputmode=decimal><input id=ep placeholder="${priceLabel(car)} (€)" inputmode=decimal><label style=display:flex;gap:8px;align-items:center><input type=checkbox id=ev checked style=width:auto> ${ev ? "Voll geladen" : "Voll getankt"}</label><small>Zwei der drei Werte genügen. Ohne Haken = ${ev ? "Teilladung: Verbrauch wird erst ab der nächsten Vollladung berechnet." : "Teilbetankung: Verbrauch wird erst ab der nächsten Volltankung berechnet."}</small></span><span id=fx hidden><select id=ec>${catOpts}</select><input id=eg2 placeholder="Kosten (€)" inputmode=decimal><input id=en placeholder=Notiz></span><button onclick=addE()>Speichern</button></div>`;
 }
 
 function renderEntriesTable(car, s) {
+  const ev = isElectric(car);
   const rows = D.entries
     .filter((e) => e.carId == sel && !e.del)
     .sort((a, b) => day(b.date) - day(a.date) || b.km - a.km)
@@ -79,7 +110,7 @@ function renderEntriesTable(car, s) {
         e.type == "fuel" && fopts.length > 1
           ? `<button class=x onclick="editingEntryId=editingEntryId=='${esc(e.id)}'?null:'${esc(e.id)}';draw()">✎</button>`
           : "";
-      return `<tr><td>${{ fuel: "⛽", reading: "🔢", expense: "🔧" }[e.type]}</td><td><b>${title}</b><br><small>${f(e.km, 0)} km${e.type == "fuel" ? (s.consMap[e.id] != null ? " · " + f(s.consMap[e.id]) + " L/100km" : e.full === false ? " · Teilbetankung" : "") + " · " + f(e.liters) + " L · " + f(e.total / e.liters, 3) + " €/L" : ""} ${esc(e.note || "")}</small></td><td style=text-align:right>${e.total ? f(e.total) + " €" : ""}<br><small>${dt(e.date)}</small></td><td style="white-space:nowrap">${editBtn}<button class=x onclick="del('${esc(e.id)}')">✕</button></td></tr>`;
+      return `<tr><td>${{ fuel: ev ? "⚡" : "⛽", reading: "🔢", expense: "🔧" }[e.type]}</td><td><b>${title}</b><br><small>${f(e.km, 0)} km${e.type == "fuel" ? (s.consMap[e.id] != null ? " · " + f(s.consMap[e.id]) + " " + consUnit(car) : e.full === false ? " · " + (ev ? "Teilladung" : "Teilbetankung") : "") + " · " + f(e.liters) + " " + energyUnit(car) + " · " + f(e.total / e.liters, 3) + " " + priceUnit(car) : ""} ${esc(e.note || "")}</small></td><td style=text-align:right>${e.total ? f(e.total) + " €" : ""}<br><small>${dt(e.date)}</small></td><td style="white-space:nowrap">${editBtn}<button class=x onclick="del('${esc(e.id)}')">✕</button></td></tr>`;
     })
     .join("");
   return `<div class=card><table>${rows}</table></div>`;
@@ -110,13 +141,13 @@ function draw() {
   if (pwOpen)
     h += `<div class=card><b>Passwort ändern</b><input id=pwo type=password placeholder="Aktuelles Passwort" autocomplete=current-password><input id=pwn type=password placeholder="Neues Passwort (min. ${authConfig.minPw} Zeichen)" autocomplete=new-password><input id=pwn2 type=password placeholder="Neues Passwort wiederholen" autocomplete=new-password><div class=row><button onclick=changePw()>Speichern</button><button class="sm sec" onclick="pwOpen=false;draw()">Abbrechen</button></div><p id=pwm></p></div>`;
   if (car && editingCar)
-    h += `<div class=card><b>Auto bearbeiten</b><input id=ecn placeholder=Name value="${esc(car.name)}"><select id=ecf onchange="toggleE10Option('ec')">${fuelSelectOptions(car.fuel)}</select><label id=ece10w style="display:${car.fuel == "Super E5" ? "flex" : "none"};gap:8px;align-items:center"><input type=checkbox id=ece10 ${car.canUseE10 ? "checked" : ""} style=width:auto> Kann auch Super E10 tanken</label><small id=ece10h ${car.fuel == "Super E10" ? "" : "hidden"}>Kann automatisch auch Super E5 tanken.</small><input id=ect placeholder="Tankgröße (L)" inputmode=decimal value="${car.tank || ""}"><input id=eck placeholder=Kilometerstand inputmode=numeric value="${car.km || 0}"><div class=row><button onclick=saveCar()>Speichern</button><button class="sm sec" onclick="editingCar=false;draw()">Abbrechen</button></div></div>`;
+    h += `<div class=card><b>Auto bearbeiten</b><input id=ecn placeholder=Name value="${esc(car.name)}"><select id=ecf onchange="toggleE10Option('ec')">${fuelSelectOptions(car.fuel)}</select><label id=ece10w style="display:${car.fuel == "Super E5" ? "flex" : "none"};gap:8px;align-items:center"><input type=checkbox id=ece10 ${car.canUseE10 ? "checked" : ""} style=width:auto> Kann auch Super E10 tanken</label><small id=ece10h ${car.fuel == "Super E10" ? "" : "hidden"}>Kann automatisch auch Super E5 tanken.</small><input id=ect placeholder="${capacityPlaceholder(car.fuel)}" inputmode=decimal value="${car.tank || ""}"><input id=eck placeholder=Kilometerstand inputmode=numeric value="${car.km || 0}"><div class=row><button onclick=saveCar()>Speichern</button><button class="sm sec" onclick="editingCar=false;draw()">Abbrechen</button></div></div>`;
   if (car && activeReviewYear) h += renderYearReviewCard(car, activeReviewYear, autoYear);
   if (car) h += renderReminderAlertBanner(car);
-  h += `<details class=card><summary>Auto hinzufügen</summary><input id=cn placeholder=Name><select id=cf onchange="toggleE10Option('c')">${fuelSelectOptions("Super E5")}</select><label id=ce10w style="display:flex;gap:8px;align-items:center"><input type=checkbox id=ce10 style=width:auto> Kann auch Super E10 tanken</label><small id=ce10h hidden>Kann automatisch auch Super E5 tanken.</small><input id=ct placeholder="Tankgröße (L)" inputmode=decimal><input id=ck placeholder=Kilometerstand inputmode=numeric><button onclick=addCar()>Speichern</button></details>`;
+  h += `<details class=card><summary>Auto hinzufügen</summary><input id=cn placeholder=Name><select id=cf onchange="toggleE10Option('c')">${fuelSelectOptions("Super E5")}</select><label id=ce10w style="display:flex;gap:8px;align-items:center"><input type=checkbox id=ce10 style=width:auto> Kann auch Super E10 tanken</label><small id=ce10h hidden>Kann automatisch auch Super E5 tanken.</small><input id=ct placeholder="${capacityPlaceholder("Super E5")}" inputmode=decimal><input id=ck placeholder=Kilometerstand inputmode=numeric><button onclick=addCar()>Speichern</button></details>`;
   if (car) {
     const s = calc();
-    h += renderStatsCard(s);
+    h += renderStatsCard(car, s);
     h += renderRemindersCard(car);
     h += renderEntryForm(car);
     h += renderEntriesTable(car, s);
@@ -136,6 +167,8 @@ function toggleE10Option(prefix) {
   $("#" + prefix + "e10w").style.display = fval == "Super E5" ? "flex" : "none";
   $("#" + prefix + "e10h").hidden = fval != "Super E10";
   if (fval != "Super E5") $("#" + prefix + "e10").checked = false;
+  const tankInput = $("#" + prefix + "t");
+  if (tankInput) tankInput.placeholder = capacityPlaceholder(fval);
 }
 
 function addCar() {
