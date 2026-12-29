@@ -5,37 +5,50 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,10 +64,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -123,6 +141,7 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
 
             NotificationsDebugSection(st, car, allEntries)
             SyncDebugSection(st, scope)
+            LocalStorageDebugSection(st)
             DevOptionsSection(
                 st = st,
                 car = car,
@@ -596,4 +615,724 @@ private fun DebugRow(label: String, value: String) {
         )
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
+}
+
+private val PREF_STORES = listOf("s", "carfoo_notif")
+private val PREF_TYPES = listOf("string", "boolean", "int", "long", "float", "string_set")
+
+private data class PrefItem(
+    val store: String,
+    val key: String,
+    val type: String,
+    val rawValue: Any?
+) {
+    fun displayValue(): String = when (rawValue) {
+        is Set<*> -> rawValue.joinToString(", ")
+        null -> "null"
+        else -> rawValue.toString()
+    }
+}
+
+private fun prefTypeOf(value: Any?): String = when (value) {
+    is Boolean -> "boolean"
+    is Int -> "int"
+    is Long -> "long"
+    is Float -> "float"
+    is Set<*> -> "string_set"
+    else -> "string"
+}
+
+private fun readAllPrefItems(ctx: Context): List<PrefItem> {
+    val result = mutableListOf<PrefItem>()
+    for (name in PREF_STORES) {
+        val sp = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
+        sp.all.toSortedMap().forEach { (k, v) ->
+            result.add(PrefItem(name, k, prefTypeOf(v), v))
+        }
+    }
+    return result
+}
+
+private fun writePrefValue(
+    ctx: Context,
+    st: Store,
+    store: String,
+    key: String,
+    type: String,
+    valueText: String
+): String? {
+    val sp = ctx.getSharedPreferences(store, Context.MODE_PRIVATE)
+    val ed = sp.edit()
+    when (type) {
+        "boolean" -> {
+            val b = when (valueText.trim().lowercase(Locale.ROOT)) {
+                "true", "1", "ja", "yes" -> true
+                "false", "0", "nein", "no" -> false
+                else -> return "Ungültiger Boolean-Wert"
+            }
+            ed.putBoolean(key, b)
+        }
+        "int" -> {
+            val n = valueText.trim().toIntOrNull() ?: return "Ungültiger Int-Wert"
+            ed.putInt(key, n)
+        }
+        "long" -> {
+            val n = valueText.trim().toLongOrNull() ?: return "Ungültiger Long-Wert"
+            ed.putLong(key, n)
+        }
+        "float" -> {
+            val n = valueText.trim().replace(',', '.').toFloatOrNull() ?: return "Ungültiger Float-Wert"
+            ed.putFloat(key, n)
+        }
+        "string_set" -> {
+            val set = valueText.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            ed.putStringSet(key, set)
+        }
+        else -> ed.putString(key, valueText)
+    }
+    ed.commit()
+    if (store == "s") st.reloadPrefs()
+    return null
+}
+
+private fun removePrefKey(ctx: Context, st: Store, store: String, key: String) {
+    ctx.getSharedPreferences(store, Context.MODE_PRIVATE).edit().remove(key).commit()
+    if (store == "s") st.reloadPrefs()
+}
+
+private fun clearPrefStore(ctx: Context, st: Store, store: String) {
+    ctx.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear().commit()
+    if (store == "s") st.reloadPrefs()
+}
+
+private fun putTypedPref(ed: SharedPreferences.Editor, key: String, type: String, raw: Any?) {
+    when (type) {
+        "boolean" -> ed.putBoolean(key, raw as? Boolean ?: raw.toString().toBoolean())
+        "int" -> ed.putInt(key, (raw as? Number)?.toInt() ?: raw.toString().toInt())
+        "long" -> ed.putLong(key, (raw as? Number)?.toLong() ?: raw.toString().toLong())
+        "float" -> ed.putFloat(key, (raw as? Number)?.toFloat() ?: raw.toString().toFloat())
+        "string_set" -> {
+            val arr = raw as? JSONArray
+            val set = if (arr != null) {
+                buildSet { for (i in 0 until arr.length()) add(arr.getString(i)) }
+            } else {
+                raw.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            }
+            ed.putStringSet(key, set)
+        }
+        else -> ed.putString(key, raw?.toString() ?: "")
+    }
+}
+
+private fun exportLocalDataJson(ctx: Context, st: Store): String {
+    val prefsObj = JSONObject()
+    for (name in PREF_STORES) {
+        val sp = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
+        val storeObj = JSONObject()
+        sp.all.toSortedMap().forEach { (k, v) ->
+            val type = prefTypeOf(v)
+            val entry = JSONObject().put("type", type)
+            if (v is Set<*>) {
+                entry.put("value", JSONArray(v.map { it?.toString() ?: "" }))
+            } else {
+                entry.put("value", v)
+            }
+            storeObj.put(k, entry)
+        }
+        prefsObj.put(name, storeObj)
+    }
+    return JSONObject()
+        .put("prefs", prefsObj)
+        .put("carfoo", st.stateJson())
+        .toString(2)
+}
+
+private fun importLocalDataJson(
+    ctx: Context,
+    st: Store,
+    raw: String,
+    targetStore: String,
+    replacePrefs: Boolean
+): String {
+    val root = JSONObject(raw)
+    var importedPrefs = 0
+    var importedState = false
+
+    val prefsObj = root.optJSONObject("prefs")
+    if (prefsObj != null) {
+        val keys = prefsObj.keys()
+        while (keys.hasNext()) {
+            val storeName = keys.next()
+            if (storeName !in PREF_STORES) continue
+            val entriesObj = prefsObj.optJSONObject(storeName) ?: continue
+            val ed = ctx.getSharedPreferences(storeName, Context.MODE_PRIVATE).edit()
+            if (replacePrefs) ed.clear()
+            val entryKeys = entriesObj.keys()
+            while (entryKeys.hasNext()) {
+                val k = entryKeys.next()
+                val v = entriesObj.opt(k)
+                if (v is JSONObject && v.has("type") && v.has("value")) {
+                    putTypedPref(ed, k, v.getString("type"), v.opt("value"))
+                } else {
+                    when (v) {
+                        is Boolean -> ed.putBoolean(k, v)
+                        is Int -> ed.putInt(k, v)
+                        is Long -> ed.putLong(k, v)
+                        is Double -> ed.putFloat(k, v.toFloat())
+                        is JSONArray -> putTypedPref(ed, k, "string_set", v)
+                        else -> ed.putString(k, v?.toString() ?: "")
+                    }
+                }
+                importedPrefs++
+            }
+            ed.commit()
+        }
+        st.reloadPrefs()
+    }
+
+    val carfooObj = root.optJSONObject("carfoo")
+    if (carfooObj != null) {
+        st.importState(carfooObj)
+        importedState = true
+    } else if (root.has("cars") && root.has("entries")) {
+        st.importState(root)
+        importedState = true
+    } else if (prefsObj == null) {
+        val ed = ctx.getSharedPreferences(targetStore, Context.MODE_PRIVATE).edit()
+        if (replacePrefs) ed.clear()
+        val entryKeys = root.keys()
+        while (entryKeys.hasNext()) {
+            val k = entryKeys.next()
+            val v = root.opt(k)
+            if (v is JSONObject && v.has("type") && v.has("value")) {
+                putTypedPref(ed, k, v.getString("type"), v.opt("value"))
+            } else {
+                when (v) {
+                    is Boolean -> ed.putBoolean(k, v)
+                    is Int -> ed.putInt(k, v)
+                    is Long -> ed.putLong(k, v)
+                    is Double -> ed.putFloat(k, v.toFloat())
+                    is JSONArray -> putTypedPref(ed, k, "string_set", v)
+                    else -> ed.putString(k, v?.toString() ?: "")
+                }
+            }
+            importedPrefs++
+        }
+        ed.commit()
+        if (targetStore == "s") st.reloadPrefs()
+    }
+
+    return buildString {
+        append("Importiert: $importedPrefs Keys")
+        if (importedState) append(" · carfoo.json")
+    }
+}
+
+@Composable
+private fun LocalStorageDebugSection(st: Store) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+    var selectedStore by remember { mutableStateOf("Alle") }
+    var search by remember { mutableStateOf("") }
+    var editingItem by remember { mutableStateOf<PrefItem?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var pendingExportJson by remember { mutableStateOf("") }
+    var importText by remember { mutableStateOf("") }
+    var replaceOnImport by remember { mutableStateOf(false) }
+
+    val allItems = remember(refreshTick, st.calVersion) { readAllPrefItems(ctx) }
+    val filteredItems = remember(allItems, selectedStore, search) {
+        val q = search.trim().lowercase(Locale.ROOT)
+        allItems.filter { item ->
+            (selectedStore == "Alle" || item.store == selectedStore) &&
+                (q.isEmpty() ||
+                    item.key.lowercase(Locale.ROOT).contains(q) ||
+                    item.displayValue().lowercase(Locale.ROOT).contains(q))
+        }
+    }
+
+    val saveFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(pendingExportJson.toByteArray(Charsets.UTF_8))
+                } ?: error("Stream null")
+            }.onSuccess {
+                Toast.makeText(ctx, "Export gespeichert", Toast.LENGTH_SHORT).show()
+            }.onFailure { e ->
+                Toast.makeText(ctx, "Export-Fehler: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val openFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                    inp.bufferedReader(Charsets.UTF_8).readText()
+                } ?: error("Stream null")
+            }.onSuccess { content ->
+                importText = content
+                showImportDialog = true
+            }.onFailure { e ->
+                Toast.makeText(ctx, "Lesefehler: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    DebugSection("Lokale Daten") {
+        DebugRow("Keys (s / notif)", "${allItems.count { it.store == "s" }} / ${allItems.count { it.store == "carfoo_notif" }}")
+        DebugRow("carfoo.json", "${st.storageSizeBytes()} Bytes")
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({
+                view.hap()
+                pendingExportJson = exportLocalDataJson(ctx, st)
+                showExportDialog = true
+            }, Modifier.weight(1f)) {
+                Icon(Icons.Default.Upload, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export")
+            }
+            OutlinedButton({
+                view.hap()
+                importText = ""
+                showImportDialog = true
+            }, Modifier.weight(1f)) {
+                Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Import")
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({
+                view.hap()
+                expanded = !expanded
+            }, Modifier.weight(1f)) {
+                Text(if (expanded) "Key-Value ausblenden" else "Key-Value anzeigen (${allItems.size})")
+            }
+            OutlinedButton({
+                view.hap()
+                showAddDialog = true
+            }) {
+                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Neu")
+            }
+        }
+
+        if (expanded) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Alle", "s", "carfoo_notif").forEach { name ->
+                    FilterChip(
+                        selected = selectedStore == name,
+                        onClick = { view.hap(); selectedStore = name },
+                        label = { Text(name, maxLines = 1) }
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Suchen (Key / Value)") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            if (filteredItems.isEmpty()) {
+                Text(
+                    "Keine Einträge vorhanden.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    filteredItems.forEach { item ->
+                        Surface(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { view.hap(); editingItem = item },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = .75f)
+                        ) {
+                            Row(
+                                Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        item.key,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        item.displayValue(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${item.store} · ${item.type}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { view.hap(); editingItem = item },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, null, Modifier.size(16.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        view.hap(3)
+                                        removePrefKey(ctx, st, item.store, item.key)
+                                        refreshTick++
+                                        Toast.makeText(ctx, "${item.key} gelöscht", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        null,
+                                        Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filteredItems.isNotEmpty()) {
+                TextButton(
+                    { view.hap(3); confirmClear = true },
+                    Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (selectedStore == "Alle") "Alle Keys löschen" else "Keys in \"$selectedStore\" löschen")
+                }
+            }
+        }
+    }
+
+    editingItem?.let { item ->
+        PrefEditDialog(
+            title = "Key bearbeiten",
+            initialStore = item.store,
+            initialKey = item.key,
+            initialType = item.type,
+            initialValue = when (item.rawValue) {
+                is Set<*> -> item.rawValue.joinToString("\n")
+                null -> ""
+                else -> item.rawValue.toString()
+            },
+            keyEditable = false,
+            onDismiss = { editingItem = null },
+            onSave = { store, key, type, value ->
+                val err = writePrefValue(ctx, st, store, key, type, value)
+                if (err != null) {
+                    view.hap(2)
+                    Toast.makeText(ctx, err, Toast.LENGTH_SHORT).show()
+                } else {
+                    view.hap(1)
+                    editingItem = null
+                    refreshTick++
+                    Toast.makeText(ctx, "$key gespeichert", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    if (showAddDialog) {
+        PrefEditDialog(
+            title = "Neuen Key anlegen",
+            initialStore = if (selectedStore in PREF_STORES) selectedStore else "s",
+            initialKey = "",
+            initialType = "string",
+            initialValue = "",
+            keyEditable = true,
+            onDismiss = { showAddDialog = false },
+            onSave = { store, key, type, value ->
+                val cleanKey = key.trim()
+                if (cleanKey.isEmpty()) {
+                    view.hap(2)
+                    Toast.makeText(ctx, "Key darf nicht leer sein", Toast.LENGTH_SHORT).show()
+                } else {
+                    val err = writePrefValue(ctx, st, store, cleanKey, type, value)
+                    if (err != null) {
+                        view.hap(2)
+                        Toast.makeText(ctx, err, Toast.LENGTH_SHORT).show()
+                    } else {
+                        view.hap(1)
+                        showAddDialog = false
+                        expanded = true
+                        refreshTick++
+                        Toast.makeText(ctx, "$cleanKey gespeichert", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            title = { Text("Lokale Daten exportieren") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enthält alle SharedPreferences (s, carfoo_notif) sowie carfoo.json.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        {
+                            view.hap()
+                            showExportDialog = false
+                            saveFileLauncher.launch("carfoo-local-data.json")
+                        },
+                        Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Upload, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Als JSON-Datei speichern")
+                    }
+                    OutlinedButton(
+                        {
+                            view.hap(1)
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("carfoo-local-data.json", pendingExportJson))
+                            showExportDialog = false
+                            Toast.makeText(ctx, "Export in Zwischenablage kopiert", Toast.LENGTH_SHORT).show()
+                        },
+                        Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCopy, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("In Zwischenablage kopieren")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ showExportDialog = false }) { Text("Schließen") }
+            }
+        )
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Lokale Daten importieren") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        {
+                            view.hap()
+                            openFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("JSON-Datei auswählen")
+                    }
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp),
+                        label = { Text("JSON einfügen") },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { replaceOnImport = !replaceOnImport },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = replaceOnImport, onCheckedChange = { replaceOnImport = it })
+                        Text("Vorhandene Keys vorher leeren", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = if (selectedStore in PREF_STORES) selectedStore else "s"
+                        runCatching {
+                            importLocalDataJson(ctx, st, importText, target, replaceOnImport)
+                        }.onSuccess { msg ->
+                            view.hap(1)
+                            showImportDialog = false
+                            refreshTick++
+                            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                        }.onFailure { e ->
+                            view.hap(2)
+                            Toast.makeText(ctx, "Import-Fehler: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    enabled = importText.isNotBlank()
+                ) { Text("Importieren") }
+            },
+            dismissButton = {
+                TextButton({ showImportDialog = false }) { Text("Abbrechen") }
+            }
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Keys löschen?") },
+            text = {
+                Text(
+                    if (selectedStore == "Alle") {
+                        "Alle SharedPreferences-Einträge in \"s\" und \"carfoo_notif\" werden gelöscht. carfoo.json bleibt erhalten."
+                    } else {
+                        "Alle Einträge in \"$selectedStore\" werden gelöscht."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (selectedStore == "Alle") {
+                            PREF_STORES.forEach { clearPrefStore(ctx, st, it) }
+                        } else {
+                            clearPrefStore(ctx, st, selectedStore)
+                        }
+                        confirmClear = false
+                        refreshTick++
+                        view.hap(1)
+                        Toast.makeText(ctx, "Keys gelöscht", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Löschen") }
+            },
+            dismissButton = {
+                TextButton({ confirmClear = false }) { Text("Abbrechen") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PrefEditDialog(
+    title: String,
+    initialStore: String,
+    initialKey: String,
+    initialType: String,
+    initialValue: String,
+    keyEditable: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (store: String, key: String, type: String, value: String) -> Unit
+) {
+    var store by remember { mutableStateOf(initialStore) }
+    var key by remember { mutableStateOf(initialKey) }
+    var type by remember { mutableStateOf(initialType) }
+    var value by remember { mutableStateOf(initialValue) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (keyEditable) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PREF_STORES.forEach { s ->
+                            FilterChip(
+                                selected = store == s,
+                                onClick = { store = s },
+                                label = { Text(s) }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { if (keyEditable) key = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Key") },
+                    enabled = keyEditable,
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PREF_TYPES.take(3).forEach { t ->
+                        FilterChip(
+                            selected = type == t,
+                            onClick = { type = t },
+                            label = { Text(t, maxLines = 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PREF_TYPES.drop(3).forEach { t ->
+                        FilterChip(
+                            selected = type == t,
+                            onClick = { type = t },
+                            label = { Text(if (t == "string_set") "set" else t, maxLines = 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (type == "boolean") {
+                    val boolVal = value.trim().lowercase(Locale.ROOT) in setOf("true", "1", "ja", "yes")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (boolVal) "true" else "false",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Switch(checked = boolVal, onCheckedChange = { value = it.toString() })
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (type == "string_set") 96.dp else 56.dp),
+                        label = { Text(if (type == "string_set") "Werte (eine Zeile pro Eintrag)" else "Value") },
+                        singleLine = type != "string" && type != "string_set",
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({ onSave(store, key, type, value) }) { Text("Speichern") }
+        },
+        dismissButton = {
+            TextButton(onDismiss) { Text("Abbrechen") }
+        }
+    )
 }
