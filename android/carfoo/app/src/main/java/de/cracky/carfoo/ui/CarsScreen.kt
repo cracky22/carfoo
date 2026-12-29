@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalLayoutApi::class)
 package de.cracky.carfoo
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,12 +43,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun CarDialog(car: Car?, dismiss: () -> Unit, onDelete: (() -> Unit)?, save: (Car) -> Unit) {
     var name by remember { mutableStateOf(car?.name ?: "") }
     var fuel by remember { mutableStateOf(car?.fuel ?: FUELS[0]) }
+    var canUseE10 by remember { mutableStateOf(car?.canUseE10 ?: false) }
     var tank by remember { mutableStateOf(car?.tank?.let { f(it, 0) } ?: "") }
     var km by remember { mutableStateOf(car?.km?.toString() ?: "") }
 
@@ -58,6 +63,7 @@ fun CarDialog(car: Car?, dismiss: () -> Unit, onDelete: (() -> Unit)?, save: (Ca
                     (car ?: Car(name = "", fuel = "", tank = 0.0, km = 0)).copy(
                         name = name,
                         fuel = fuel,
+                        canUseE10 = if (fuel == "Super E5") canUseE10 else false,
                         tank = tank.replace(',', '.').toDoubleOrNull() ?: 0.0,
                         km = km.toIntOrNull() ?: 0
                     )
@@ -78,7 +84,44 @@ fun CarDialog(car: Car?, dismiss: () -> Unit, onDelete: (() -> Unit)?, save: (Ca
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(name, "Name (z. B. Audi A1)", text = true) { name = it }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FUELS.forEach { x -> FilterChip(fuel == x, { fuel = x }, { Text(x) }, Modifier.height(48.dp)) }
+                    FUELS.forEach { x ->
+                        FilterChip(
+                            fuel == x,
+                            {
+                                fuel = x
+                                if (x != "Super E5") canUseE10 = false
+                            },
+                            { Text(x) },
+                            Modifier.height(48.dp)
+                        )
+                    }
+                }
+                if (fuel == "Super E5") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { canUseE10 = !canUseE10 }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Kann auch Super E10 tanken", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Beim Tanken zwischen E5 und E10 wählbar",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(canUseE10, { canUseE10 = it })
+                    }
+                } else if (fuel == "Super E10") {
+                    Text(
+                        "Kann automatisch auch Super E5 tanken.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Field(tank, "Tankgröße (Liter)") { tank = it }
                 Field(km, "Aktueller Kilometerstand", false, last = true) { km = it }
@@ -110,7 +153,7 @@ fun CarsScreen(st: Store, onReminders: (Car) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(c.name, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "${c.fuel} · Tank ${f(c.tank, 0)} L · ${f(curKm(c, st.entries).toDouble(), 0)} km",
+                            "${carFuelSummary(c)} · Tank ${f(c.tank, 0)} L · ${f(curKm(c, st.entries).toDouble(), 0)} km",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

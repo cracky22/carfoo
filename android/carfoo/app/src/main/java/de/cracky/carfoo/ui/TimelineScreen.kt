@@ -183,7 +183,7 @@ private fun TimelineEntryRow(
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
                 Text(
                     when (entry.type) {
-                        "fuel" -> car.fuel
+                        "fuel" -> fuelLabel(car, entry)
                         "reading" -> "Ablesung"
                         else -> entry.cat
                     },
