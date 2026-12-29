@@ -355,7 +355,7 @@ fun TopBar(st: Store, cars: List<Car>, car: Car?, onReminders: () -> Unit, onDeb
                     Column {
                         Text(car?.name ?: "Kein Auto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "${car?.fuel ?: ""} · ${f(km.toDouble(), 0)} km",
+                            "${car?.let(::carFuelSummary) ?: ""} · ${f(km.toDouble(), 0)} km",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

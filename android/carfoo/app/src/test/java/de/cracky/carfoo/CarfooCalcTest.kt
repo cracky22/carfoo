@@ -177,4 +177,28 @@ class CarfooCalcTest {
         val afterNextFuel = analyzeFuel(car, withNextFuel, calFactor = factor, calibratedEntryId = "f1", useSmartAvg = false, now = ts(2026, 2, 1))
         assertTrue(afterNextFuel.canCalibrate)
     }
+
+    @Test
+    fun fuelCompatibilityHandlesE5AndE10Rules() {
+        val e5Only = Car(id = "c1", name = "E5", fuel = "Super E5", tank = 50.0, km = 1000)
+        assertEquals(listOf("Super E5"), allowedFuelsForCar(e5Only))
+        assertEquals("Super E5", carFuelSummary(e5Only))
+
+        val e5WithE10 = e5Only.copy(canUseE10 = true)
+        assertEquals(listOf("Super E5", "Super E10"), allowedFuelsForCar(e5WithE10))
+        assertEquals("Super E5 / E10", carFuelSummary(e5WithE10))
+
+        val e10 = Car(id = "c2", name = "E10", fuel = "Super E10", tank = 50.0, km = 1000)
+        assertEquals(listOf("Super E10", "Super E5"), allowedFuelsForCar(e10))
+        assertEquals("Super E10 / E5", carFuelSummary(e10))
+
+        val diesel = Car(id = "c3", name = "Diesel", fuel = "Diesel", canUseE10 = true, tank = 50.0, km = 1000)
+        assertEquals(listOf("Diesel"), allowedFuelsForCar(diesel))
+        assertEquals("Diesel", carFuelSummary(diesel))
+
+        val legacyEntry = Entry(id = "e1", carId = "c1", type = "fuel", km = 1000)
+        val e10Entry = legacyEntry.copy(fuel = "Super E10")
+        assertEquals("Super E5", fuelLabel(e5WithE10, legacyEntry))
+        assertEquals("Super E10", fuelLabel(e5WithE10, e10Entry))
+    }
 }

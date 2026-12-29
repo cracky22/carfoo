@@ -96,6 +96,7 @@ private fun persistEntry(
     date: Long,
     km: Int,
     fuel: Pair<Double, Double>?,
+    selectedFuel: String,
     expenseTotal: Double?,
     cat: String,
     note: String,
@@ -112,6 +113,7 @@ private fun persistEntry(
             2 -> expenseTotal!!
             else -> 0.0
         },
+        fuel = if (typeIndex == 0) selectedFuel else "",
         cat = if (typeIndex == 2) cat else "",
         note = if (typeIndex == 2) note else "",
         full = if (typeIndex == 0) full else true
@@ -137,6 +139,14 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
     var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: EXPENSE_CATS[0]) }
     var note by remember { mutableStateOf(edit?.note ?: "") }
     var full by remember { mutableStateOf(edit?.full ?: true) }
+    val fuelOptions = remember(car.fuel, car.canUseE10, edit?.fuel) {
+        buildList {
+            addAll(allowedFuelsForCar(car))
+            val existing = edit?.fuel
+            if (!existing.isNullOrBlank() && existing !in this) add(existing)
+        }
+    }
+    var selectedFuel by remember { mutableStateOf(edit?.fuel?.takeIf { it.isNotBlank() } ?: car.fuel) }
     var uri by remember { mutableStateOf<Uri?>(null) }
     var date by remember { mutableLongStateOf(edit?.date ?: System.currentTimeMillis()) }
     var pickDate by remember { mutableStateOf(false) }
@@ -197,6 +207,18 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
             AnimatedContent(type, label = "form") { ty ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (ty == 0) {
+                        if (fuelOptions.size > 1) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                fuelOptions.forEach { option ->
+                                    FilterChip(
+                                        selectedFuel == option,
+                                        { view.hap(); selectedFuel = option },
+                                        { Text(option) },
+                                        Modifier.height(48.dp)
+                                    )
+                                }
+                            }
+                        }
                         Field(lit, "Getankt (Liter)") { lit = it }
                         Field(tot, "Gesamtpreis (€)") { tot = it }
                         Field(ppl, "Literpreis (€)", last = true) { ppl = it }
@@ -240,7 +262,7 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                 }
             }
             Button({
-                persistEntry(ctx, st, car, scope, edit, type, date, k!!, fuel, t, cat, note, full)
+                persistEntry(ctx, st, car, scope, edit, type, date, k!!, fuel, selectedFuel, t, cat, note, full)
                 view.hap(1)
                 close()
             }, Modifier.fillMaxWidth().height(56.dp), enabled = ok) { Text("Speichern") }
