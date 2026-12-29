@@ -19,6 +19,7 @@ data class Car(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val fuel: String,
+    val canUseE10: Boolean = false,
     val tank: Double,
     val km: Int,
     val reminders: List<Reminder> = emptyList(),
@@ -34,12 +35,28 @@ data class Entry(
     val km: Int,
     val liters: Double = 0.0,
     val total: Double = 0.0,
+    val fuel: String = "",
     val cat: String = "",
     val note: String = "",
     val full: Boolean = true,
     val upd: Long = System.currentTimeMillis(),
     val del: Boolean = false
 )
+
+fun allowedFuelsForCar(car: Car): List<String> = when (car.fuel) {
+    "Super E10" -> listOf("Super E10", "Super E5")
+    "Super E5" -> if (car.canUseE10) listOf("Super E5", "Super E10") else listOf("Super E5")
+    else -> listOf(car.fuel)
+}
+
+fun carFuelSummary(car: Car): String = when {
+    car.fuel == "Super E5" && car.canUseE10 -> "Super E5 / E10"
+    car.fuel == "Super E10" -> "Super E10 / E5"
+    else -> car.fuel
+}
+
+fun fuelLabel(car: Car, entry: Entry): String =
+    entry.fuel.takeIf { it.isNotBlank() } ?: car.fuel
 
 fun defaultTuvReminder(lastDate: Long = 0L, lastKm: Int = 0) =
     Reminder(kind = "tuv", title = "TÜV", enabled = true, months = 24, kmInterval = 0, lastDate = lastDate, lastKm = lastKm)

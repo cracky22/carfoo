@@ -29,6 +29,7 @@ fun Car.js(): JSONObject = JSONObject()
     .put("id", id)
     .put("name", name)
     .put("fuel", fuel)
+    .put("canUseE10", canUseE10)
     .put("tank", tank)
     .put("km", km)
     .put("reminders", JSONArray(reminders.map { it.js() }))
@@ -43,6 +44,7 @@ fun JSONObject.car(): Car {
         id = getString("id"),
         name = optString("name"),
         fuel = optString("fuel"),
+        canUseE10 = optBoolean("canUseE10", false),
         tank = optDouble("tank", 0.0),
         km = optInt("km"),
         reminders = rems,
@@ -59,6 +61,7 @@ fun Entry.js(): JSONObject = JSONObject()
     .put("km", km)
     .put("liters", liters)
     .put("total", total)
+    .put("fuel", fuel)
     .put("cat", cat)
     .put("note", note)
     .put("full", full)
@@ -73,6 +76,7 @@ fun JSONObject.entry() = Entry(
     km = optInt("km"),
     liters = optDouble("liters", 0.0),
     total = optDouble("total", 0.0),
+    fuel = optString("fuel"),
     cat = optString("cat"),
     note = optString("note"),
     full = optBoolean("full", true),
