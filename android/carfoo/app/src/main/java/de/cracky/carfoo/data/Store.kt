@@ -173,8 +173,34 @@ class Store(ctx: Context) {
         }
     }
 
+    fun stateJson(): JSONObject = encodeState(cars, entries)
     fun rawJson(): String = encodeState(cars, entries).toString(2)
     fun storageSizeBytes(): Long = if (file.exists()) file.length() else 0L
+
+    fun reloadPrefs() {
+        sel = sp.getString("sel", "") ?: ""
+        useBackend = sp.getBoolean("be", false)
+        url = sp.getString("url", "https://cracky.ddns.net/carfoo") ?: "https://cracky.ddns.net/carfoo"
+        user = sp.getString("user", "") ?: ""
+        token = sp.getString("tok", "") ?: ""
+        debugSmartAnalysis = sp.getBoolean("dbg_smart", false)
+        debugDailyKmOverride = sp.getString("dbg_daily_km", "") ?: ""
+        calVersion++
+    }
+
+    fun importState(j: JSONObject) {
+        val nextCars = mutableListOf<Car>()
+        val nextEntries = mutableListOf<Entry>()
+        val carsArr = j.optJSONArray("cars") ?: JSONArray()
+        val entriesArr = j.optJSONArray("entries") ?: JSONArray()
+        for (i in 0 until carsArr.length()) nextCars.add(carsArr.getJSONObject(i).car())
+        for (i in 0 until entriesArr.length()) nextEntries.add(entriesArr.getJSONObject(i).entry())
+        cars.clear()
+        cars.addAll(nextCars)
+        entries.clear()
+        entries.addAll(nextEntries)
+        save()
+    }
 
     @Synchronized
     fun save() {
