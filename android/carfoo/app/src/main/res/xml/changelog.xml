@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
     <release version="1.2.3" code="11">
-        <change>feature: feedback submit as feature request or bugreport</change>
-        <change>Feature/signup option</change>
+        <change>ADD: feedback submit as feature request or bugreport</change>
+        <change>ADD: signup option</change>
         <change>ADD: control for shared preferences + import / export functionality</change>
         <change>ADD: E10 cars can use E5 and E5 can also be fueled with E10 (optional)</change>
     </release>
