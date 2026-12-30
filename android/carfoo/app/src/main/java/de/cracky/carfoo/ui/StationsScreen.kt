@@ -149,7 +149,7 @@ fun StationsScreen(st: Store, car: Car?) {
                 nearby = res.data
                 nearbyUpdatedAt = res.updatedAt
                 if (res.fromCache && notifyCache) {
-                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 errorMsg = e.message ?: "Fehler beim Laden"
@@ -168,7 +168,7 @@ fun StationsScreen(st: Store, car: Car?) {
                 val res = st.refreshFavoritesPrices()
                 favUpdatedAt = res.updatedAt
                 if (res.fromCache && notifyCache) {
-                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 errorMsg = e.message ?: "Fehler beim Aktualisieren"
@@ -781,7 +781,7 @@ private fun StationDetailSheet(
                                     val m = sec / 60
                                     val s = sec % 60
                                     val wait = if (m > 0) "${m}m ${s}s" else "${s}s"
-                                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in $wait", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, "Nächster Abruf in $wait", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             refreshing = false
