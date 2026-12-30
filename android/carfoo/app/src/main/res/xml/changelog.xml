@@ -1,5 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
+    <release version="1.2.6" code="14">
+        <change>ADD: nearby gas-station finder and a price tracking activity with data from tankerkoenig api</change>
+    </release>
     <release version="1.2.5" code="13">
         <change>ADD: SoC state for fuel process</change>
         <change>ADD: prerelease support to release workflow</change>

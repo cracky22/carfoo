@@ -10,8 +10,8 @@ android {
         applicationId = "de.cracky.carfoo"; 
         minSdk = 26; 
         targetSdk = 34; 
-        versionCode = 13; 
-        versionName = "1.2.5" 
+        versionCode = 14; 
+        versionName = "1.2.6" 
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
