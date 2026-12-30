@@ -17,10 +17,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -36,15 +45,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     val scope = rememberCoroutineScope()
     var pw by remember { mutableStateOf("") }
+    var fuelKeyVisible by remember { mutableStateOf(false) }
+    var providerExpanded by remember { mutableStateOf(false) }
+    var fuelStatus by remember { mutableStateOf("") }
+    var testingFuel by remember { mutableStateOf(false) }
     val view = LocalView.current
     val ctx = LocalContext.current
 
@@ -98,6 +113,112 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                     Text(if (st.token.isEmpty()) "Anmelden" else "Synchronisieren")
                 }
                 if (st.status.isNotEmpty()) Text(st.status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Tankstellen-API nutzen", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Spritpreise in der Nähe & Favoriten",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(st.useFuelApi, { view.hap(); st.useFuelApi = it; st.pref() })
+        }
+        AnimatedVisibility(st.useFuelApi) {
+            val selectedProvider = FUEL_PROVIDERS.find { it.id == st.fuelApiProvider } ?: FUEL_PROVIDERS.first()
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExposedDropdownMenuBox(
+                    expanded = providerExpanded,
+                    onExpandedChange = { providerExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = selectedProvider.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Anbieter") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = providerExpanded) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = providerExpanded,
+                        onDismissRequest = { providerExpanded = false }
+                    ) {
+                        FUEL_PROVIDERS.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text(p.label) },
+                                onClick = {
+                                    view.hap()
+                                    st.fuelApiProvider = p.id
+                                    st.pref()
+                                    providerExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = st.fuelApiKey,
+                    onValueChange = { st.fuelApiKey = it.trim(); st.pref() },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(selectedProvider.keyHint) },
+                    singleLine = true,
+                    visualTransformation = if (fuelKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton({ fuelKeyVisible = !fuelKeyVisible }) {
+                            Icon(
+                                if (fuelKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                if (fuelKeyVisible) "Verbergen" else "Anzeigen"
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Text(
+                    "Standard-Suchradius: ${st.fuelSearchRadius} km",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(2, 5, 10, 15, 25).forEach { r ->
+                        FilterChip(
+                            selected = st.fuelSearchRadius == r,
+                            onClick = { view.hap(); st.fuelSearchRadius = r; st.pref() },
+                            label = { Text("$r") }
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        view.hap()
+                        st.pref()
+                        if (st.fuelApiKey.isBlank()) {
+                            fuelStatus = "Bitte zuerst einen API-Key eingeben"
+                            return@Button
+                        }
+                        testingFuel = true
+                        fuelStatus = "Teste Verbindung…"
+                        scope.launch {
+                            fuelStatus = try {
+                                st.testFuelApi()
+                            } catch (e: Exception) {
+                                "Fehler: ${e.message}"
+                            } finally {
+                                testingFuel = false
+                            }
+                        }
+                    },
+                    enabled = !testingFuel,
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
+                    Text(if (testingFuel) "Teste…" else "Verbindung testen")
+                }
+                if (fuelStatus.isNotEmpty()) {
+                    Text(fuelStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         if (car != null) {
