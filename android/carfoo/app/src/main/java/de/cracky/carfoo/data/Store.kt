@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -35,17 +36,24 @@ private inline fun <T> mergeByUpd(
 
 class Store(ctx: Context) {
     private val file = File(ctx.filesDir, "carfoo.json")
+    private val stationsFile = File(ctx.filesDir, "stations.json")
     private val sp = ctx.getSharedPreferences("s", 0)
     private val running = AtomicInteger(0)
 
     val cars = mutableStateListOf<Car>()
     val entries = mutableStateListOf<Entry>()
+    val favoriteStations = mutableStateListOf<FuelStation>()
+    val stationHistory = mutableStateMapOf<String, List<PriceSnapshot>>()
 
     var sel by mutableStateOf(sp.getString("sel", "")!!)
     var useBackend by mutableStateOf(sp.getBoolean("be", false))
     var url by mutableStateOf(sp.getString("url", "https://cracky.ddns.net/carfoo")!!)
     var user by mutableStateOf(sp.getString("user", "")!!)
     var token by mutableStateOf(sp.getString("tok", "")!!)
+    var useFuelApi by mutableStateOf(sp.getBoolean("fuel_api_on", false))
+    var fuelApiProvider by mutableStateOf(sp.getString("fuel_api_provider", "tankerkoenig")!!)
+    var fuelApiKey by mutableStateOf(sp.getString("fuel_api_key", "")!!)
+    var fuelSearchRadius by mutableIntStateOf(sp.getInt("fuel_api_rad", 10))
     var status by mutableStateOf("")
     var syncing by mutableStateOf(false)
     var lastSyncAt by mutableLongStateOf(0L)
@@ -55,6 +63,8 @@ class Store(ctx: Context) {
     var debugSmartAnalysis by mutableStateOf(sp.getBoolean("dbg_smart", false))
     var debugDailyKmOverride by mutableStateOf(sp.getString("dbg_daily_km", "")!!)
     var calVersion by mutableIntStateOf(0)
+
+    private val fuelClient = TankerkoenigClient(apiKey = { fuelApiKey })
 
     private val api = ApiClient(
         baseUrl = { url },
@@ -72,6 +82,7 @@ class Store(ctx: Context) {
             j.getJSONArray("cars").let { a -> for (i in 0 until a.length()) cars.add(a.getJSONObject(i).car()) }
             j.getJSONArray("entries").let { a -> for (i in 0 until a.length()) entries.add(a.getJSONObject(i).entry()) }
         }
+        loadStationsData()
     }
 
     fun pref() {
@@ -81,6 +92,10 @@ class Store(ctx: Context) {
             .putString("url", url)
             .putString("user", user)
             .putString("tok", token)
+            .putBoolean("fuel_api_on", useFuelApi)
+            .putString("fuel_api_provider", fuelApiProvider)
+            .putString("fuel_api_key", fuelApiKey)
+            .putInt("fuel_api_rad", fuelSearchRadius)
             .putBoolean("dbg_smart", debugSmartAnalysis)
             .putString("dbg_daily_km", debugDailyKmOverride)
             .apply()
@@ -183,6 +198,10 @@ class Store(ctx: Context) {
         url = sp.getString("url", "https://cracky.ddns.net/carfoo") ?: "https://cracky.ddns.net/carfoo"
         user = sp.getString("user", "") ?: ""
         token = sp.getString("tok", "") ?: ""
+        useFuelApi = sp.getBoolean("fuel_api_on", false)
+        fuelApiProvider = sp.getString("fuel_api_provider", "tankerkoenig") ?: "tankerkoenig"
+        fuelApiKey = sp.getString("fuel_api_key", "") ?: ""
+        fuelSearchRadius = sp.getInt("fuel_api_rad", 10)
         debugSmartAnalysis = sp.getBoolean("dbg_smart", false)
         debugDailyKmOverride = sp.getString("dbg_daily_km", "") ?: ""
         calVersion++
@@ -253,6 +272,199 @@ class Store(ctx: Context) {
     suspend fun pingServer(): String = withContext(Dispatchers.IO) { api.ping() }
 
     fun canSync() = useBackend && token.isNotEmpty()
+
+    fun canUseFuelApi() = useFuelApi && fuelApiKey.isNotBlank()
+
+    fun isFavorite(stationId: String): Boolean = favoriteStations.any { it.id == stationId }
+
+    fun toggleFavorite(station: FuelStation) {
+        val idx = favoriteStations.indexOfFirst { it.id == station.id }
+        if (idx >= 0) {
+            favoriteStations.removeAt(idx)
+        } else {
+            favoriteStations.add(station)
+            recordSnapshot(
+                station.id,
+                PriceSnapshot(station.updatedAt, station.e5, station.e10, station.diesel, station.isOpen),
+                persist = false
+            )
+        }
+        saveStationsData()
+    }
+
+    fun historyFor(stationId: String): List<PriceSnapshot> = stationHistory[stationId].orEmpty()
+
+    private fun recordSnapshot(stationId: String, snap: PriceSnapshot, persist: Boolean = true) {
+        if (snap.e5 == null && snap.e10 == null && snap.diesel == null) return
+        val current = stationHistory[stationId].orEmpty()
+        val last = current.lastOrNull()
+        val changed = last == null || last.e5 != snap.e5 || last.e10 != snap.e10 || last.diesel != snap.diesel || last.isOpen != snap.isOpen
+        val enoughTime = last == null || (snap.ts - last.ts) >= 5 * 60 * 1000L
+        if (!changed && !enoughTime) return
+        val next = (current + snap).takeLast(200)
+        stationHistory[stationId] = next
+        if (persist) saveStationsData()
+    }
+
+    private fun applyStationUpdate(station: FuelStation) {
+        val favIdx = favoriteStations.indexOfFirst { it.id == station.id }
+        if (favIdx >= 0) favoriteStations[favIdx] = station
+        recordSnapshot(
+            station.id,
+            PriceSnapshot(station.updatedAt, station.e5, station.e10, station.diesel, station.isOpen),
+            persist = false
+        )
+    }
+
+    suspend fun testFuelApi(): String = withContext(Dispatchers.IO) {
+        fuelClient.testConnection()
+    }
+
+    suspend fun fetchNearbyStations(lat: Double, lng: Double, radiusKm: Int): List<FuelStation> = withContext(Dispatchers.IO) {
+        val list = fuelClient.fetchNearby(lat, lng, radiusKm, sortByDist = true)
+        withContext(Dispatchers.Main) {
+            list.forEach { applyStationUpdate(it) }
+            saveStationsData()
+        }
+        list
+    }
+
+    suspend fun refreshFavoritesPrices(): List<FuelStation> = withContext(Dispatchers.IO) {
+        val ids = favoriteStations.map { it.id }
+        if (ids.isEmpty()) return@withContext emptyList()
+        val snaps = fuelClient.fetchPrices(ids)
+        withContext(Dispatchers.Main) {
+            for (i in favoriteStations.indices) {
+                val stn = favoriteStations[i]
+                val snap = snaps[stn.id] ?: continue
+                favoriteStations[i] = stn.copy(
+                    e5 = snap.e5,
+                    e10 = snap.e10,
+                    diesel = snap.diesel,
+                    isOpen = snap.isOpen,
+                    updatedAt = snap.ts
+                )
+                recordSnapshot(stn.id, snap, persist = false)
+            }
+            saveStationsData()
+            favoriteStations.toList()
+        }
+    }
+
+    suspend fun fetchStationDetail(station: FuelStation): FuelStation = withContext(Dispatchers.IO) {
+        val detailed = fuelClient.fetchDetail(station.id, station)
+        withContext(Dispatchers.Main) {
+            applyStationUpdate(detailed)
+            saveStationsData()
+        }
+        detailed
+    }
+
+    private fun loadStationsData() {
+        if (!stationsFile.exists()) return
+        runCatching {
+            val root = JSONObject(stationsFile.readText())
+            val favs = root.optJSONArray("favorites") ?: JSONArray()
+            for (i in 0 until favs.length()) {
+                val o = favs.getJSONObject(i)
+                val openTimes = o.optJSONArray("openingTimes")?.let { arr ->
+                    List(arr.length()) { idx -> arr.optString(idx) }
+                } ?: emptyList()
+                favoriteStations.add(
+                    FuelStation(
+                        id = o.optString("id"),
+                        name = o.optString("name"),
+                        brand = o.optString("brand"),
+                        street = o.optString("street"),
+                        houseNumber = o.optString("houseNumber"),
+                        postCode = o.optString("postCode"),
+                        place = o.optString("place"),
+                        lat = o.optDouble("lat", 0.0),
+                        lng = o.optDouble("lng", 0.0),
+                        distKm = if (o.has("distKm") && !o.isNull("distKm")) o.optDouble("distKm") else null,
+                        isOpen = o.optBoolean("isOpen", false),
+                        e5 = if (o.has("e5") && !o.isNull("e5")) o.optDouble("e5") else null,
+                        e10 = if (o.has("e10") && !o.isNull("e10")) o.optDouble("e10") else null,
+                        diesel = if (o.has("diesel") && !o.isNull("diesel")) o.optDouble("diesel") else null,
+                        wholeDay = if (o.has("wholeDay") && !o.isNull("wholeDay")) o.optBoolean("wholeDay") else null,
+                        openingTimes = openTimes,
+                        updatedAt = o.optLong("updatedAt", 0L)
+                    )
+                )
+            }
+            val hist = root.optJSONObject("history") ?: JSONObject()
+            val keys = hist.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val arr = hist.optJSONArray(id) ?: continue
+                val list = MutableList(arr.length()) { idx ->
+                    val o = arr.getJSONObject(idx)
+                    PriceSnapshot(
+                        ts = o.optLong("ts", 0L),
+                        e5 = if (o.has("e5") && !o.isNull("e5")) o.optDouble("e5") else null,
+                        e10 = if (o.has("e10") && !o.isNull("e10")) o.optDouble("e10") else null,
+                        diesel = if (o.has("diesel") && !o.isNull("diesel")) o.optDouble("diesel") else null,
+                        isOpen = o.optBoolean("isOpen", false)
+                    )
+                }
+                if (list.isNotEmpty()) stationHistory[id] = list
+            }
+        }
+    }
+
+    @Synchronized
+    private fun saveStationsData() {
+        runCatching {
+            val favs = JSONArray()
+            favoriteStations.forEach { s ->
+                favs.put(
+                    JSONObject()
+                        .put("id", s.id)
+                        .put("name", s.name)
+                        .put("brand", s.brand)
+                        .put("street", s.street)
+                        .put("houseNumber", s.houseNumber)
+                        .put("postCode", s.postCode)
+                        .put("place", s.place)
+                        .put("lat", s.lat)
+                        .put("lng", s.lng)
+                        .apply {
+                            s.distKm?.let { put("distKm", it) }
+                            s.e5?.let { put("e5", it) }
+                            s.e10?.let { put("e10", it) }
+                            s.diesel?.let { put("diesel", it) }
+                            s.wholeDay?.let { put("wholeDay", it) }
+                        }
+                        .put("isOpen", s.isOpen)
+                        .put("openingTimes", JSONArray(s.openingTimes))
+                        .put("updatedAt", s.updatedAt)
+                )
+            }
+            val hist = JSONObject()
+            stationHistory.forEach { (id, snaps) ->
+                val arr = JSONArray()
+                snaps.forEach { p ->
+                    arr.put(
+                        JSONObject()
+                            .put("ts", p.ts)
+                            .put("isOpen", p.isOpen)
+                            .apply {
+                                p.e5?.let { put("e5", it) }
+                                p.e10?.let { put("e10", it) }
+                                p.diesel?.let { put("diesel", it) }
+                            }
+                    )
+                }
+                hist.put(id, arr)
+            }
+            stationsFile.writeText(
+                JSONObject()
+                    .put("favorites", favs)
+                    .put("history", hist)
+                    .toString()
+            )
+        }
+    }
 
     fun trySync(sc: CoroutineScope) {
         if (canSync()) sc.launch { syncNow() }
