@@ -1,6 +1,8 @@
 package de.cracky.carfoo
 
 const val FUEL_CACHE_MS = 5 * 60 * 1000L
+const val PROVIDER_TANKERKOENIG = "tankerkoenig"
+const val PROVIDER_OPENCHARGEMAP = "openchargemap"
 
 data class FuelFetchResult<T>(
     val data: T,
@@ -13,17 +15,32 @@ data class FuelProvider(
     val label: String,
     val keyHint: String,
     val registerUrl: String,
-    val supportsList: Boolean = true
+    val supportsList: Boolean = true,
+    val isElectric: Boolean = false
 )
 
 val FUEL_PROVIDERS = listOf(
     FuelProvider(
-        id = "tankerkoenig",
+        id = PROVIDER_TANKERKOENIG,
         label = "Tankerkönig (DE)",
         keyHint = "API-Key von tankerkoenig.de",
-        registerUrl = "https://onboarding.tankerkoenig.de"
+        registerUrl = "https://onboarding.tankerkoenig.de",
+        isElectric = false
+    ),
+    FuelProvider(
+        id = PROVIDER_OPENCHARGEMAP,
+        label = "OpenChargeMap (Elektro)",
+        keyHint = "API-Key von openchargemap.org",
+        registerUrl = "https://openchargemap.org/site/profile/applications",
+        isElectric = true
     )
 )
+
+fun defaultFuelProviderFor(car: Car?): String =
+    if (car != null && isElectric(car)) PROVIDER_OPENCHARGEMAP else PROVIDER_TANKERKOENIG
+
+fun fuelProviderById(id: String): FuelProvider =
+    FUEL_PROVIDERS.find { it.id == id } ?: FUEL_PROVIDERS.first()
 
 data class FuelStation(
     val id: String,
@@ -42,9 +59,22 @@ data class FuelStation(
     val diesel: Double? = null,
     val wholeDay: Boolean? = null,
     val openingTimes: List<String> = emptyList(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val provider: String = PROVIDER_TANKERKOENIG,
+    val usageCost: String = "",
+    val maxPowerKw: Double? = null,
+    val numPoints: Int? = null,
+    val connectionsSummary: String = "",
+    val operatorName: String = "",
+    val statusText: String = "",
+    val accessComments: String = ""
 ) {
-    fun displayName(): String = brand.takeIf { it.isNotBlank() } ?: name.ifBlank { "Tankstelle" }
+    fun isChargingStation(): Boolean = provider == PROVIDER_OPENCHARGEMAP
+
+    fun displayName(): String = when {
+        isChargingStation() -> name.ifBlank { operatorName.ifBlank { "Ladestation" } }
+        else -> brand.takeIf { it.isNotBlank() } ?: name.ifBlank { "Tankstelle" }
+    }
 
     fun address(): String {
         val line1 = listOf(street, houseNumber).filter { it.isNotBlank() }.joinToString(" ")

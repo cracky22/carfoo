@@ -116,9 +116,12 @@ fun StationsScreen(st: Store, car: Car?) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
-    val preferredKey = car?.let(::carFuelKey)
+    val activeProvider = st.fuelApiProvider
+    val isChargingMode = activeProvider == PROVIDER_OPENCHARGEMAP
+    val preferredKey = if (isChargingMode) null else car?.let(::carFuelKey)
+    val providerFavorites = st.favoriteStationsFor(activeProvider)
     var showFavorites by remember { mutableStateOf(false) }
-    var sortByPrice by remember { mutableStateOf(preferredKey != null) }
+    var sortByPrice by remember(isChargingMode) { mutableStateOf(isChargingMode || preferredKey != null) }
     var radiusKm by remember(st.fuelSearchRadius) { mutableIntStateOf(st.fuelSearchRadius) }
     var coords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var placeLabel by remember { mutableStateOf("") }
@@ -145,7 +148,7 @@ fun StationsScreen(st: Store, car: Car?) {
         errorMsg = ""
         scope.launch {
             try {
-                val res = st.fetchNearbyStations(lat, lng, rad, bypassCache = bypassCache)
+                val res = st.fetchNearbyStations(lat, lng, rad, bypassCache = bypassCache, provider = activeProvider)
                 nearby = res.data
                 nearbyUpdatedAt = res.updatedAt
                 if (res.fromCache && notifyCache) {
@@ -160,12 +163,12 @@ fun StationsScreen(st: Store, car: Car?) {
     }
 
     fun loadFavorites(notifyCache: Boolean = false) {
-        if (st.favoriteStations.isEmpty()) return
+        if (st.favoriteStationsFor(activeProvider).isEmpty()) return
         loading = true
         errorMsg = ""
         scope.launch {
             try {
-                val res = st.refreshFavoritesPrices()
+                val res = st.refreshFavoritesPrices(provider = activeProvider)
                 favUpdatedAt = res.updatedAt
                 if (res.fromCache && notifyCache) {
                     Toast.makeText(ctx, "Nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
@@ -203,8 +206,13 @@ fun StationsScreen(st: Store, car: Car?) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (hasLocationPermission(ctx)) {
+    LaunchedEffect(activeProvider) {
+        nearby = emptyList()
+        nearbyUpdatedAt = 0L
+        val currentCoords = coords
+        if (currentCoords != null) {
+            loadNearby(currentCoords.first, currentCoords.second, radiusKm)
+        } else if (hasLocationPermission(ctx)) {
             val loc = readLastKnownLocation(ctx)
             if (loc != null) {
                 coords = loc.latitude to loc.longitude
@@ -213,13 +221,21 @@ fun StationsScreen(st: Store, car: Car?) {
         } else {
             permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
-        if (st.favoriteStations.isNotEmpty()) {
-            runCatching { st.refreshFavoritesPrices() }
+        if (st.favoriteStationsFor(activeProvider).isNotEmpty()) {
+            runCatching { st.refreshFavoritesPrices(provider = activeProvider) }
         }
     }
 
-    val displayedNearby = remember(nearby, sortByPrice, preferredKey) {
-        if (sortByPrice && preferredKey != null) {
+    val displayedNearby = remember(nearby, sortByPrice, preferredKey, isChargingMode) {
+        if (isChargingMode && sortByPrice) {
+            nearby.sortedWith(
+                compareBy<FuelStation>(
+                    { !it.isOpen },
+                    { -(it.maxPowerKw ?: -1.0) },
+                    { it.distKm ?: Double.MAX_VALUE }
+                )
+            )
+        } else if (sortByPrice && preferredKey != null) {
             nearby.sortedWith(
                 compareBy<FuelStation>(
                     { !it.isOpen },
@@ -232,7 +248,7 @@ fun StationsScreen(st: Store, car: Car?) {
         }
     }
 
-    val list = if (showFavorites) st.favoriteStations.toList() else displayedNearby
+    val list = if (showFavorites) providerFavorites else displayedNearby
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -259,7 +275,7 @@ fun StationsScreen(st: Store, car: Car?) {
                             showFavorites = true
                             loadFavorites()
                         },
-                        label = { Text("Favoriten (${st.favoriteStations.size})") },
+                        label = { Text("Favoriten (${providerFavorites.size})") },
                         leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) }
                     )
                     Spacer(Modifier.weight(1f))
@@ -333,7 +349,7 @@ fun StationsScreen(st: Store, car: Car?) {
                             FilterChip(
                                 selected = sortByPrice,
                                 onClick = { view.hap(); sortByPrice = true },
-                                label = { Text("Preis") }
+                                label = { Text(if (isChargingMode) "Leistung" else "Preis") }
                             )
                         }
                         item {
@@ -415,7 +431,11 @@ fun StationsScreen(st: Store, car: Car?) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Standort wird für umliegende Tankstellen benötigt", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (isChargingMode) "Standort wird für umliegende Ladestationen benötigt"
+                            else "Standort wird für umliegende Tankstellen benötigt",
+                            style = MaterialTheme.typography.titleSmall
+                        )
                         Text(
                             "Du kannst den Standort freigeben oder oben per PLZ/Ort suchen.",
                             style = MaterialTheme.typography.bodySmall,
@@ -436,9 +456,14 @@ fun StationsScreen(st: Store, car: Car?) {
         if (!loading && list.isEmpty() && errorMsg.isBlank()) {
             item(key = "empty") {
                 Text(
-                    if (showFavorites) "Noch keine Favoriten gespeichert. Tippe auf den Stern bei einer Tankstelle."
-                    else if (coords == null) "Warte auf Standort oder suche oben nach einer PLZ."
-                    else "Keine Tankstellen im Umkreis gefunden.",
+                    if (showFavorites) {
+                        if (isChargingMode) "Noch keine Favoriten gespeichert. Tippe auf den Stern bei einer Ladestation."
+                        else "Noch keine Favoriten gespeichert. Tippe auf den Stern bei einer Tankstelle."
+                    } else if (coords == null) "Warte auf Standort oder suche oben nach einer PLZ."
+                    else {
+                        if (isChargingMode) "Keine Ladestationen im Umkreis gefunden."
+                        else "Keine Tankstellen im Umkreis gefunden."
+                    },
                     modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -464,7 +489,8 @@ fun StationsScreen(st: Store, car: Car?) {
 
         item(key = "footer") {
             Text(
-                "Daten: Tankerkönig / MTS-K",
+                if (isChargingMode) "Daten: OpenChargeMap (openchargemap.org)"
+                else "Daten: Tankerkönig / MTS-K",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp)
@@ -530,8 +556,15 @@ private fun StationCard(
                     }
                     val meta = buildList {
                         station.distKm?.let { add("${f(it, 1)} km") }
-                        add(if (station.isOpen) "Geöffnet" else "Geschlossen")
-                        if (historyCount > 1) add("$historyCount Verlaufswerte")
+                        if (station.isChargingStation()) {
+                            add(station.statusText.ifBlank { if (station.isOpen) "Betriebsbereit" else "Status unbekannt" })
+                            if (station.operatorName.isNotBlank() && station.operatorName != station.displayName()) {
+                                add(station.operatorName)
+                            }
+                        } else {
+                            add(if (station.isOpen) "Geöffnet" else "Geschlossen")
+                            if (historyCount > 1) add("$historyCount Verlaufswerte")
+                        }
                     }.joinToString(" · ")
                     Text(
                         meta,
@@ -558,7 +591,7 @@ private fun StationCard(
                 }
             }
 
-            if (preferredKey != null) {
+            if (station.isChargingStation()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = cs.primaryContainer,
@@ -568,60 +601,108 @@ private fun StationCard(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                station.usageCost.ifBlank { "Preis nicht angegeben" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            station.numPoints?.let { pts ->
+                                Text(
+                                    if (pts == 1) "1 Ladepunkt" else "$pts Ladepunkte",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                        station.maxPowerKw?.let { kw ->
+                            Text(
+                                "${f(kw, if (kw % 1.0 == 0.0) 0 else 1)} kW",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+                if (station.connectionsSummary.isNotBlank()) {
+                    Text(
+                        station.connectionsSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                if (preferredKey != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cs.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                car.fuel,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                formatFuelPrice(station.priceFor(preferredKey)),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onPrimaryContainer
+                            )
+                        }
+                    }
+                } else if (car != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cs.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(
-                            car.fuel,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = cs.onPrimaryContainer,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            formatFuelPrice(station.priceFor(preferredKey)),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.onPrimaryContainer
+                            "${car.fuel} nicht über Tankerkönig verfügbar",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
                         )
                     }
                 }
-            } else if (car != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = cs.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        "${car.fuel} nicht über Tankerkönig verfügbar",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
-                }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                otherKeys.forEach { key ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = cs.surfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    otherKeys.forEach { key ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = cs.surfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text(
-                                fuelKeyShort(key),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant
-                            )
-                            Text(
-                                formatFuelPrice(station.priceFor(key)),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    fuelKeyShort(key),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    formatFuelPrice(station.priceFor(key)),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -668,7 +749,47 @@ private fun StationDetailSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (preferredKey != null) {
+            if (current.isChargingStation()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Ladepunkt-Infos",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                current.usageCost.ifBlank { "Preis nicht angegeben" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onPrimaryContainer
+                            )
+                            current.numPoints?.let { pts ->
+                                Text(
+                                    if (pts == 1) "1 Ladepunkt" else "$pts Ladepunkte",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                        current.maxPowerKw?.let { kw ->
+                            Text(
+                                "${f(kw, if (kw % 1.0 == 0.0) 0 else 1)} kW",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            } else if (preferredKey != null) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = cs.primaryContainer,
@@ -711,7 +832,11 @@ private fun StationDetailSheet(
                         Text(current.address(), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     }
                     val statusText = buildList {
-                        add(if (current.isOpen) "Geöffnet" else "Geschlossen")
+                        if (current.isChargingStation()) {
+                            add(current.statusText.ifBlank { if (current.isOpen) "Betriebsbereit" else "Status unbekannt" })
+                        } else {
+                            add(if (current.isOpen) "Geöffnet" else "Geschlossen")
+                        }
                         current.distKm?.let { add("${f(it, 1)} km") }
                         if (current.updatedAt > 0) add("Stand ${formatDateTimeShort(current.updatedAt)}")
                     }.joinToString(" · ")
@@ -729,30 +854,45 @@ private fun StationDetailSheet(
                 }
             }
 
-            Text("Alle Kraftstoffe", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("e5", "e10", "diesel").forEach { key ->
-                    val isCarFuel = key == preferredKey
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isCarFuel) cs.primaryContainer else cs.surfaceVariant,
-                        modifier = Modifier.weight(1f).clickable { view.hap(); chartFuelKey = key }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+            if (current.isChargingStation()) {
+                if (current.operatorName.isNotBlank()) {
+                    Text("Betreiber", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(current.operatorName, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                }
+                if (current.connectionsSummary.isNotBlank()) {
+                    Text("Anschlüsse", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(current.connectionsSummary, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                }
+                if (current.accessComments.isNotBlank()) {
+                    Text("Zugang & Hinweise", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(current.accessComments, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            } else {
+                Text("Alle Kraftstoffe", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("e5", "e10", "diesel").forEach { key ->
+                        val isCarFuel = key == preferredKey
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isCarFuel) cs.primaryContainer else cs.surfaceVariant,
+                            modifier = Modifier.weight(1f).clickable { view.hap(); chartFuelKey = key }
                         ) {
-                            Text(
-                                fuelKeyLabel(key),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isCarFuel) cs.onPrimaryContainer else cs.onSurfaceVariant
-                            )
-                            Text(
-                                formatFuelPrice(current.priceFor(key)),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isCarFuel) cs.onPrimaryContainer else cs.onSurface
-                            )
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    fuelKeyLabel(key),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isCarFuel) cs.onPrimaryContainer else cs.onSurfaceVariant
+                                )
+                                Text(
+                                    formatFuelPrice(current.priceFor(key)),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCarFuel) cs.onPrimaryContainer else cs.onSurface
+                                )
+                            }
                         }
                     }
                 }
@@ -809,62 +949,64 @@ private fun StationDetailSheet(
                 }
             }
 
-            HorizontalDivider()
-            Text("Preisverlauf", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("e5", "e10", "diesel").forEach { key ->
-                    FilterChip(
-                        selected = chartFuelKey == key,
-                        onClick = { view.hap(); chartFuelKey = key },
-                        label = { Text(fuelKeyShort(key)) }
-                    )
-                }
-            }
-
-            if (points.isNotEmpty()) {
-                val minP = points.minOf { it.second }
-                val maxP = points.maxOf { it.second }
-                val avgP = points.map { it.second }.average()
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryChip("Min", formatFuelPrice(minP), Modifier.weight(1f))
-                    SummaryChip("Ø", formatFuelPrice(avgP), Modifier.weight(1f))
-                    SummaryChip("Max", formatFuelPrice(maxP), Modifier.weight(1f))
-                }
-                val changePoints = filterPriceChanges(points)
-                PriceLineChart(changePoints)
-                val recent = changePoints.reversed()
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    recent.take(20).forEachIndexed { idx, (ts, price) ->
-                        val prev = recent.getOrNull(idx + 1)?.second
-                        val diff = prev?.let { price - it }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                formatTimeOrDate(ts),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (diff != null && kotlin.math.abs(diff) >= 0.0005) {
-                                Text(
-                                    (if (diff > 0) "+" else "") + f(diff, 3),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (diff > 0) RED else Color(0xFF2E7D32),
-                                    modifier = Modifier.padding(end = 10.dp)
-                                )
-                            }
-                            Text(formatFuelPrice(price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        }
+            if (!current.isChargingStation()) {
+                HorizontalDivider()
+                Text("Preisverlauf", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("e5", "e10", "diesel").forEach { key ->
+                        FilterChip(
+                            selected = chartFuelKey == key,
+                            onClick = { view.hap(); chartFuelKey = key },
+                            label = { Text(fuelKeyShort(key)) }
+                        )
                     }
                 }
-            } else {
-                Text(
-                    "Noch keine Verlaufswerte für ${fuelKeyLabel(chartFuelKey)}. Mit jedem Abruf wird der Preis gespeichert.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant
-                )
+
+                if (points.isNotEmpty()) {
+                    val minP = points.minOf { it.second }
+                    val maxP = points.maxOf { it.second }
+                    val avgP = points.map { it.second }.average()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SummaryChip("Min", formatFuelPrice(minP), Modifier.weight(1f))
+                        SummaryChip("Ø", formatFuelPrice(avgP), Modifier.weight(1f))
+                        SummaryChip("Max", formatFuelPrice(maxP), Modifier.weight(1f))
+                    }
+                    val changePoints = filterPriceChanges(points)
+                    PriceLineChart(changePoints)
+                    val recent = changePoints.reversed()
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        recent.take(20).forEachIndexed { idx, (ts, price) ->
+                            val prev = recent.getOrNull(idx + 1)?.second
+                            val diff = prev?.let { price - it }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    formatTimeOrDate(ts),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (diff != null && kotlin.math.abs(diff) >= 0.0005) {
+                                    Text(
+                                        (if (diff > 0) "+" else "") + f(diff, 3),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (diff > 0) RED else Color(0xFF2E7D32),
+                                        modifier = Modifier.padding(end = 10.dp)
+                                    )
+                                }
+                                Text(formatFuelPrice(price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        "Noch keine Verlaufswerte für ${fuelKeyLabel(chartFuelKey)}. Mit jedem Abruf wird der Preis gespeichert.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
             }
         }
     }

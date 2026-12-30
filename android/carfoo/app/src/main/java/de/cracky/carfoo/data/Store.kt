@@ -51,8 +51,9 @@ class Store(ctx: Context) {
     var user by mutableStateOf(sp.getString("user", "")!!)
     var token by mutableStateOf(sp.getString("tok", "")!!)
     var useFuelApi by mutableStateOf(sp.getBoolean("fuel_api_on", false))
-    var fuelApiProvider by mutableStateOf(sp.getString("fuel_api_provider", "tankerkoenig")!!)
+    var fuelApiProvider by mutableStateOf(sp.getString("fuel_api_provider", PROVIDER_TANKERKOENIG)!!)
     var fuelApiKey by mutableStateOf(sp.getString("fuel_api_key", "")!!)
+    var ocmApiKey by mutableStateOf(sp.getString("ocm_api_key", "")!!)
     var fuelSearchRadius by mutableIntStateOf(sp.getInt("fuel_api_rad", 10))
     var fuelCacheIntervalMin by mutableIntStateOf(sp.getInt("fuel_cache_min", 5).coerceAtLeast(1))
     var fuelHistoryMaxMb by mutableIntStateOf(sp.getInt("fuel_history_max_mb", 5).coerceAtLeast(1))
@@ -68,10 +69,12 @@ class Store(ctx: Context) {
     var prefsVersion by mutableIntStateOf(0)
 
     private val fuelClient = TankerkoenigClient(apiKey = { fuelApiKey })
+    private val ocmClient = OpenChargeMapClient(apiKey = { ocmApiKey })
     private var nearbyCacheKey: String = ""
     private var nearbyCacheAt: Long = 0L
     private var nearbyCacheList: List<FuelStation> = emptyList()
     private var favoritesLastFetchAt: Long = 0L
+    private var ocmFavoritesLastFetchAt: Long = 0L
     private val detailCache = mutableMapOf<String, FuelStation>()
     private val detailCacheAt = mutableMapOf<String, Long>()
 
@@ -104,6 +107,7 @@ class Store(ctx: Context) {
             .putBoolean("fuel_api_on", useFuelApi)
             .putString("fuel_api_provider", fuelApiProvider)
             .putString("fuel_api_key", fuelApiKey)
+            .putString("ocm_api_key", ocmApiKey)
             .putInt("fuel_api_rad", fuelSearchRadius)
             .putInt("fuel_cache_min", fuelCacheIntervalMin.coerceAtLeast(1))
             .putInt("fuel_history_max_mb", fuelHistoryMaxMb.coerceAtLeast(1))
@@ -212,8 +216,9 @@ class Store(ctx: Context) {
         user = sp.getString("user", "") ?: ""
         token = sp.getString("tok", "") ?: ""
         useFuelApi = sp.getBoolean("fuel_api_on", false)
-        fuelApiProvider = sp.getString("fuel_api_provider", "tankerkoenig") ?: "tankerkoenig"
+        fuelApiProvider = sp.getString("fuel_api_provider", PROVIDER_TANKERKOENIG) ?: PROVIDER_TANKERKOENIG
         fuelApiKey = sp.getString("fuel_api_key", "") ?: ""
+        ocmApiKey = sp.getString("ocm_api_key", "") ?: ""
         fuelSearchRadius = sp.getInt("fuel_api_rad", 10)
         fuelCacheIntervalMin = sp.getInt("fuel_cache_min", 5).coerceAtLeast(1)
         fuelHistoryMaxMb = sp.getInt("fuel_history_max_mb", 5).coerceAtLeast(1)
@@ -288,7 +293,36 @@ class Store(ctx: Context) {
 
     fun canSync() = useBackend && token.isNotEmpty()
 
-    fun canUseFuelApi() = useFuelApi && fuelApiKey.isNotBlank()
+    fun fuelApiKeyFor(provider: String = fuelApiProvider): String =
+        if (provider == PROVIDER_OPENCHARGEMAP) ocmApiKey else fuelApiKey
+
+    fun setFuelApiKeyFor(provider: String, key: String) {
+        val trimmed = key.trim()
+        if (provider == PROVIDER_OPENCHARGEMAP) {
+            ocmApiKey = trimmed
+        } else {
+            fuelApiKey = trimmed
+        }
+        pref()
+    }
+
+    fun syncProviderForCar(car: Car?) {
+        val target = defaultFuelProviderFor(car)
+        if (fuelApiProvider != target) {
+            fuelApiProvider = target
+            pref()
+        }
+    }
+
+    fun canUseFuelApi() = useFuelApi && fuelApiKeyFor(fuelApiProvider).isNotBlank()
+
+    fun canUseFuelApiFor(car: Car?): Boolean {
+        val provider = car?.let(::defaultFuelProviderFor) ?: fuelApiProvider
+        return useFuelApi && fuelApiKeyFor(provider).isNotBlank()
+    }
+
+    fun favoriteStationsFor(provider: String): List<FuelStation> =
+        favoriteStations.filter { it.provider == provider }
 
     fun isFavorite(stationId: String): Boolean = favoriteStations.any { it.id == stationId }
 
@@ -331,12 +365,13 @@ class Store(ctx: Context) {
         )
     }
 
-    suspend fun testFuelApi(): String = withContext(Dispatchers.IO) {
-        fuelClient.testConnection()
+    suspend fun testFuelApi(provider: String = fuelApiProvider): String = withContext(Dispatchers.IO) {
+        if (provider == PROVIDER_OPENCHARGEMAP) ocmClient.testConnection()
+        else fuelClient.testConnection()
     }
 
-    private fun nearbyKey(lat: Double, lng: Double, radiusKm: Int): String =
-        "${String.format(java.util.Locale.US, "%.2f", lat)},${String.format(java.util.Locale.US, "%.2f", lng)},$radiusKm"
+    private fun nearbyKey(provider: String, lat: Double, lng: Double, radiusKm: Int): String =
+        "$provider:${String.format(java.util.Locale.US, "%.2f", lat)},${String.format(java.util.Locale.US, "%.2f", lng)},$radiusKm"
 
     fun fuelCacheMs(): Long = fuelCacheIntervalMin.coerceAtLeast(1) * 60_000L
 
@@ -423,14 +458,19 @@ class Store(ctx: Context) {
         lat: Double,
         lng: Double,
         radiusKm: Int,
-        bypassCache: Boolean = false
+        bypassCache: Boolean = false,
+        provider: String = fuelApiProvider
     ): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
-        val key = nearbyKey(lat, lng, radiusKm)
+        val key = nearbyKey(provider, lat, lng, radiusKm)
         val now = System.currentTimeMillis()
         if (!bypassCache && nearbyCacheList.isNotEmpty() && nearbyCacheKey == key && (now - nearbyCacheAt) < fuelCacheMs()) {
             return@withContext FuelFetchResult(nearbyCacheList, true, nearbyCacheAt)
         }
-        val list = fuelClient.fetchNearby(lat, lng, radiusKm, sortByDist = true)
+        val list = if (provider == PROVIDER_OPENCHARGEMAP) {
+            ocmClient.fetchNearby(lat, lng, radiusKm)
+        } else {
+            fuelClient.fetchNearby(lat, lng, radiusKm, sortByDist = true)
+        }
         val ts = System.currentTimeMillis()
         nearbyCacheKey = key
         nearbyCacheAt = ts
@@ -442,31 +482,46 @@ class Store(ctx: Context) {
         FuelFetchResult(list, false, ts)
     }
 
-    suspend fun refreshFavoritesPrices(): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
-        val ids = favoriteStations.map { it.id }
-        if (ids.isEmpty()) return@withContext FuelFetchResult(emptyList(), true, favoritesLastFetchAt)
+    suspend fun refreshFavoritesPrices(provider: String = fuelApiProvider): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
+        val matchingFavs = favoriteStations.filter { it.provider == provider }
+        val ids = matchingFavs.map { it.id }
+        val lastAt = if (provider == PROVIDER_OPENCHARGEMAP) ocmFavoritesLastFetchAt else favoritesLastFetchAt
+        if (ids.isEmpty()) return@withContext FuelFetchResult(emptyList(), true, lastAt)
         val now = System.currentTimeMillis()
-        if (favoritesLastFetchAt > 0L && (now - favoritesLastFetchAt) < fuelCacheMs()) {
-            return@withContext FuelFetchResult(favoriteStations.toList(), true, favoritesLastFetchAt)
+        if (lastAt > 0L && (now - lastAt) < fuelCacheMs()) {
+            return@withContext FuelFetchResult(matchingFavs, true, lastAt)
         }
-        val snaps = fuelClient.fetchPrices(ids)
-        val ts = System.currentTimeMillis()
-        favoritesLastFetchAt = ts
-        withContext(Dispatchers.Main) {
-            for (i in favoriteStations.indices) {
-                val stn = favoriteStations[i]
-                val snap = snaps[stn.id] ?: continue
-                favoriteStations[i] = stn.copy(
-                    e5 = snap.e5,
-                    e10 = snap.e10,
-                    diesel = snap.diesel,
-                    isOpen = snap.isOpen,
-                    updatedAt = snap.ts
-                )
-                recordSnapshot(stn.id, snap, persist = false)
+        if (provider == PROVIDER_OPENCHARGEMAP) {
+            val existingMap = matchingFavs.associateBy { it.id }
+            val updated = ocmClient.fetchByIds(ids, existingMap)
+            val ts = System.currentTimeMillis()
+            ocmFavoritesLastFetchAt = ts
+            withContext(Dispatchers.Main) {
+                updated.forEach { applyStationUpdate(it) }
+                saveStationsData()
+                FuelFetchResult(favoriteStationsFor(provider), false, ts)
             }
-            saveStationsData()
-            FuelFetchResult(favoriteStations.toList(), false, ts)
+        } else {
+            val snaps = fuelClient.fetchPrices(ids)
+            val ts = System.currentTimeMillis()
+            favoritesLastFetchAt = ts
+            withContext(Dispatchers.Main) {
+                for (i in favoriteStations.indices) {
+                    val stn = favoriteStations[i]
+                    if (stn.provider != PROVIDER_TANKERKOENIG) continue
+                    val snap = snaps[stn.id] ?: continue
+                    favoriteStations[i] = stn.copy(
+                        e5 = snap.e5,
+                        e10 = snap.e10,
+                        diesel = snap.diesel,
+                        isOpen = snap.isOpen,
+                        updatedAt = snap.ts
+                    )
+                    recordSnapshot(stn.id, snap, persist = false)
+                }
+                saveStationsData()
+                FuelFetchResult(favoriteStationsFor(provider), false, ts)
+            }
         }
     }
 
@@ -477,7 +532,11 @@ class Store(ctx: Context) {
         if (cached != null && (now - cachedAt) < fuelCacheMs()) {
             return@withContext FuelFetchResult(cached, true, cachedAt)
         }
-        val detailed = fuelClient.fetchDetail(station.id, station)
+        val detailed = if (station.isChargingStation()) {
+            ocmClient.fetchDetail(station.id, station)
+        } else {
+            fuelClient.fetchDetail(station.id, station)
+        }
         val ts = System.currentTimeMillis()
         detailCache[station.id] = detailed
         detailCacheAt[station.id] = ts
@@ -509,7 +568,15 @@ class Store(ctx: Context) {
             diesel = if (o.has("diesel") && !o.isNull("diesel")) o.optDouble("diesel") else null,
             wholeDay = if (o.has("wholeDay") && !o.isNull("wholeDay")) o.optBoolean("wholeDay") else null,
             openingTimes = openTimes,
-            updatedAt = o.optLong("updatedAt", 0L)
+            updatedAt = o.optLong("updatedAt", 0L),
+            provider = o.optString("provider", PROVIDER_TANKERKOENIG).ifBlank { PROVIDER_TANKERKOENIG },
+            usageCost = o.optString("usageCost"),
+            maxPowerKw = if (o.has("maxPowerKw") && !o.isNull("maxPowerKw")) o.optDouble("maxPowerKw") else null,
+            numPoints = if (o.has("numPoints") && !o.isNull("numPoints")) o.optInt("numPoints") else null,
+            connectionsSummary = o.optString("connectionsSummary"),
+            operatorName = o.optString("operatorName"),
+            statusText = o.optString("statusText"),
+            accessComments = o.optString("accessComments")
         )
     }
 
@@ -529,10 +596,18 @@ class Store(ctx: Context) {
             s.e10?.let { put("e10", it) }
             s.diesel?.let { put("diesel", it) }
             s.wholeDay?.let { put("wholeDay", it) }
+            s.maxPowerKw?.let { put("maxPowerKw", it) }
+            s.numPoints?.let { put("numPoints", it) }
         }
         .put("isOpen", s.isOpen)
         .put("openingTimes", JSONArray(s.openingTimes))
         .put("updatedAt", s.updatedAt)
+        .put("provider", s.provider)
+        .put("usageCost", s.usageCost)
+        .put("connectionsSummary", s.connectionsSummary)
+        .put("operatorName", s.operatorName)
+        .put("statusText", s.statusText)
+        .put("accessComments", s.accessComments)
 
     private fun loadStationsData() {
         if (!stationsFile.exists()) return

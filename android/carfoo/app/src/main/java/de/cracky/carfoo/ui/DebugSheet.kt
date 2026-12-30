@@ -404,7 +404,9 @@ private fun FuelApiDebugSection(st: Store) {
         }
     }
 
-    DebugSection("Tankerkönig") {
+    val activeProvider = fuelProviderById(st.fuelApiProvider)
+    DebugSection("Tankerkönig / OpenChargeMap") {
+        DebugRow("Aktiver Anbieter", activeProvider.label)
         DebugRow("API-Intervall", "${st.fuelCacheIntervalMin} Min.")
         DebugRow("Verlaufsdaten", "$snapCount Einträge · $sizeText / ${st.fuelHistoryMaxMb} MB")
         DebugRow("Favoriten", "${st.favoriteStations.size}")
