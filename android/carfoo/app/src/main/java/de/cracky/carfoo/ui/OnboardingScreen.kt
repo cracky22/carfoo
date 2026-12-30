@@ -192,7 +192,7 @@ fun OnboardingScreen(st: Store, onFinished: () -> Unit) {
                         )
                     }
                 }
-                Box(Modifier.width(95.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.width(115.dp), contentAlignment = Alignment.CenterEnd) {
                     if (step < STEP_EXTRAS) {
                         TextButton({ view.hap(); finish() }) {
                             Text("Überspringen", maxLines = 1)
