@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +78,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // ---------- Verstecktes Debug-Menü (10x auf Autoauswahl tippen) ----------
 @Composable
@@ -373,6 +376,7 @@ private fun FuelApiDebugSection(st: Store) {
     val ctx = LocalContext.current
     val view = LocalView.current
     var intervalInput by remember(st.fuelCacheIntervalMin) { mutableStateOf(st.fuelCacheIntervalMin.toString()) }
+    var limitSlider by remember(st.fuelHistoryMaxMb) { mutableFloatStateOf(st.fuelHistoryMaxMb.toFloat().coerceIn(1f, 25f)) }
     var confirmClear by remember { mutableStateOf(false) }
     var statsVersion by remember { mutableIntStateOf(0) }
     val (snapCount, sizeBytes) = remember(statsVersion, st.stationHistory.size, st.fuelHistoryMaxMb) {
@@ -429,24 +433,39 @@ private fun FuelApiDebugSection(st: Store) {
                 }
             }) { Text("Setzen") }
         }
-        Text(
-            "Max. Größe Verlaufsdaten",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1, 2, 5, 10, 25).forEach { mb ->
-                FilterChip(
-                    selected = st.fuelHistoryMaxMb == mb,
-                    onClick = {
-                        view.hap()
-                        st.setFuelHistoryLimitMb(mb)
-                        statsVersion++
-                    },
-                    label = { Text("$mb MB") }
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Max. Größe Verlaufsdaten",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "${limitSlider.roundToInt()} MB",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold
+            )
         }
+        Slider(
+            value = limitSlider,
+            onValueChange = { next ->
+                val rounded = next.roundToInt().toFloat()
+                if (rounded != limitSlider) {
+                    view.hap()
+                    limitSlider = rounded
+                }
+            },
+            onValueChangeFinished = {
+                st.setFuelHistoryLimitMb(limitSlider.roundToInt())
+                statsVersion++
+            },
+            valueRange = 1f..25f,
+            steps = 23,
+            modifier = Modifier.fillMaxWidth()
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
