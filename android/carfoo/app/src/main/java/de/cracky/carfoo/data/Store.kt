@@ -65,6 +65,7 @@ class Store(ctx: Context) {
     var debugSmartAnalysis by mutableStateOf(sp.getBoolean("dbg_smart", false))
     var debugDailyKmOverride by mutableStateOf(sp.getString("dbg_daily_km", "")!!)
     var calVersion by mutableIntStateOf(0)
+    var prefsVersion by mutableIntStateOf(0)
 
     private val fuelClient = TankerkoenigClient(apiKey = { fuelApiKey })
     private var nearbyCacheKey: String = ""
@@ -109,6 +110,7 @@ class Store(ctx: Context) {
             .putBoolean("dbg_smart", debugSmartAnalysis)
             .putString("dbg_daily_km", debugDailyKmOverride)
             .apply()
+        prefsVersion++
     }
 
     fun dailyKmOverrideValue(): Double? =
@@ -141,6 +143,7 @@ class Store(ctx: Context) {
 
     fun setLastVersionCode(code: Int) {
         sp.edit().putInt("last_ver_code", code).apply()
+        prefsVersion++
     }
 
     fun setCalibration(carId: String, entryId: String, factor: Double, reportedKm: Double) {
