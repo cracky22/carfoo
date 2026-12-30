@@ -374,7 +374,7 @@ fun StationsScreen(st: Store, car: Car?) {
                 val activeUpdatedAt = if (showFavorites) favUpdatedAt else nearbyUpdatedAt
                 if (activeUpdatedAt > 0L) {
                     Text(
-                        "Stand: ${formatDateTimeShort(activeUpdatedAt)} · Cache 5 Min.",
+                        "Stand: ${formatDateTimeShort(activeUpdatedAt)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
