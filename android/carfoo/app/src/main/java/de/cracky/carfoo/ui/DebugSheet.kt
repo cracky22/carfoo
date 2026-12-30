@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +78,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // ---------- Verstecktes Debug-Menü (10x auf Autoauswahl tippen) ----------
 @Composable
@@ -143,6 +146,9 @@ fun DebugSheet(st: Store, car: Car?, scope: CoroutineScope, close: () -> Unit) {
             }
 
             NotificationsDebugSection(st, car, allEntries)
+            if (st.useFuelApi) {
+                FuelApiDebugSection(st)
+            }
             SyncDebugSection(st, scope)
             LocalStorageDebugSection(st)
             DevOptionsSection(
@@ -362,6 +368,153 @@ private fun NotificationsDebugSection(st: Store, car: Car?, allEntries: List<Ent
         }, Modifier.fillMaxWidth()) {
             Text("Fällige Erinnerungen prüfen")
         }
+    }
+}
+
+@Composable
+private fun FuelApiDebugSection(st: Store) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    var intervalInput by remember(st.fuelCacheIntervalMin) { mutableStateOf(st.fuelCacheIntervalMin.toString()) }
+    var limitSlider by remember(st.fuelHistoryMaxMb) { mutableFloatStateOf(st.fuelHistoryMaxMb.toFloat().coerceIn(1f, 25f)) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var statsVersion by remember { mutableIntStateOf(0) }
+    val (snapCount, sizeBytes) = remember(statsVersion, st.stationHistory.size, st.fuelHistoryMaxMb) {
+        st.fuelHistoryStats()
+    }
+    val sizeText = when {
+        sizeBytes >= 1024L * 1024L -> "${f(sizeBytes / (1024.0 * 1024.0), 2)} MB"
+        sizeBytes >= 1024L -> "${f(sizeBytes / 1024.0, 1)} KB"
+        else -> "$sizeBytes B"
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(st.exportFuelHistoryJson().toByteArray(Charsets.UTF_8))
+            } ?: error("Konnte Datei nicht öffnen")
+        }.onSuccess {
+            view.hap(1)
+            Toast.makeText(ctx, "Tankstellen-Verlauf exportiert", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            view.hap(2)
+            Toast.makeText(ctx, "Export fehlgeschlagen: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    DebugSection("Tankerkönig") {
+        DebugRow("API-Intervall", "${st.fuelCacheIntervalMin} Min.")
+        DebugRow("Verlaufsdaten", "$snapCount Einträge · $sizeText / ${st.fuelHistoryMaxMb} MB")
+        DebugRow("Favoriten", "${st.favoriteStations.size}")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = intervalInput,
+                onValueChange = { intervalInput = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Cache-Intervall (Min.)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
+            )
+            Button({
+                val mins = intervalInput.toIntOrNull()
+                if (mins != null && mins in 1..1440) {
+                    st.setFuelCacheInterval(mins)
+                    view.hap(1)
+                    Toast.makeText(ctx, "Intervall: $mins Min.", Toast.LENGTH_SHORT).show()
+                } else {
+                    view.hap(2)
+                    Toast.makeText(ctx, "Bitte 1–1440 Min. eingeben", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("Setzen") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Max. Größe Verlaufsdaten",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "${limitSlider.roundToInt()} MB",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Slider(
+            value = limitSlider,
+            onValueChange = { next ->
+                val rounded = next.roundToInt().toFloat()
+                if (rounded != limitSlider) {
+                    view.hap()
+                    limitSlider = rounded
+                }
+            },
+            onValueChangeFinished = {
+                st.setFuelHistoryLimitMb(limitSlider.roundToInt())
+                statsVersion++
+            },
+            valueRange = 1f..25f,
+            steps = 23,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    view.hap()
+                    exportLauncher.launch("carfoo_tankstellen_verlauf.json")
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export")
+            }
+            OutlinedButton(
+                onClick = {
+                    view.hap(3)
+                    confirmClear = true
+                },
+                enabled = snapCount > 0,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Löschen")
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Verlaufsdaten löschen?") },
+            text = { Text("Alle $snapCount gespeicherten Preisverlaufsdaten werden lokal gelöscht. Favoriten bleiben erhalten.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        val removed = st.clearFuelHistory()
+                        statsVersion++
+                        view.hap(1)
+                        Toast.makeText(ctx, "$removed Verlaufseinträge gelöscht", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Löschen") }
+            },
+            dismissButton = {
+                TextButton({ confirmClear = false }) { Text("Abbrechen") }
+            }
+        )
     }
 }
 

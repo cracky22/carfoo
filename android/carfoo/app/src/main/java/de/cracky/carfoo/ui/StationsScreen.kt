@@ -1,0 +1,957 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+package de.cracky.carfoo
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private fun hasLocationPermission(ctx: Context): Boolean {
+    val fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    return fine || coarse
+}
+
+@SuppressLint("MissingPermission")
+private fun readLastKnownLocation(ctx: Context): Location? {
+    if (!hasLocationPermission(ctx)) return null
+    val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+    return providers.mapNotNull { p ->
+        runCatching { lm.getLastKnownLocation(p) }.getOrNull()
+    }.maxByOrNull { it.time }
+}
+
+private fun formatDateTimeShort(ts: Long): String =
+    SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY).format(Date(ts))
+
+@Composable
+fun StationsScreen(st: Store, car: Car?) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    val preferredKey = car?.let(::carFuelKey)
+    var showFavorites by remember { mutableStateOf(false) }
+    var sortByPrice by remember { mutableStateOf(preferredKey != null) }
+    var radiusKm by remember(st.fuelSearchRadius) { mutableIntStateOf(st.fuelSearchRadius) }
+    var coords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var placeLabel by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    var nearby by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
+    var nearbyUpdatedAt by remember { mutableStateOf(0L) }
+    var favUpdatedAt by remember { mutableStateOf(0L) }
+    var loading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf("") }
+    var permissionDenied by remember { mutableStateOf(false) }
+    var selectedStation by remember { mutableStateOf<FuelStation?>(null) }
+
+    fun cacheWaitText(updatedAt: Long): String {
+        val sec = st.fuelCacheRemainingSec(updatedAt)
+        val m = sec / 60
+        val s = sec % 60
+        return if (m > 0) "${m}m ${s}s" else "${s}s"
+    }
+
+    fun loadNearby(lat: Double, lng: Double, rad: Int, bypassCache: Boolean = false, notifyCache: Boolean = false) {
+        loading = true
+        errorMsg = ""
+        scope.launch {
+            try {
+                val res = st.fetchNearbyStations(lat, lng, rad, bypassCache = bypassCache)
+                nearby = res.data
+                nearbyUpdatedAt = res.updatedAt
+                if (res.fromCache && notifyCache) {
+                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                errorMsg = e.message ?: "Fehler beim Laden"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun loadFavorites(notifyCache: Boolean = false) {
+        if (st.favoriteStations.isEmpty()) return
+        loading = true
+        errorMsg = ""
+        scope.launch {
+            try {
+                val res = st.refreshFavoritesPrices()
+                favUpdatedAt = res.updatedAt
+                if (res.fromCache && notifyCache) {
+                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                errorMsg = e.message ?: "Fehler beim Aktualisieren"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun useCurrentGps() {
+        val loc = readLastKnownLocation(ctx)
+        if (loc != null) {
+            placeLabel = ""
+            coords = loc.latitude to loc.longitude
+            loadNearby(loc.latitude, loc.longitude, radiusKm)
+        } else {
+            errorMsg = "Kein GPS-Standort gefunden. Ort oder PLZ eingeben."
+            searchExpanded = true
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { res ->
+        val granted = res[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            res[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        permissionDenied = !granted
+        if (granted) {
+            useCurrentGps()
+        } else {
+            searchExpanded = true
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (hasLocationPermission(ctx)) {
+            val loc = readLastKnownLocation(ctx)
+            if (loc != null) {
+                coords = loc.latitude to loc.longitude
+                loadNearby(loc.latitude, loc.longitude, radiusKm)
+            }
+        } else {
+            permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+        if (st.favoriteStations.isNotEmpty()) {
+            runCatching { st.refreshFavoritesPrices() }
+        }
+    }
+
+    val displayedNearby = remember(nearby, sortByPrice, preferredKey) {
+        if (sortByPrice && preferredKey != null) {
+            nearby.sortedWith(
+                compareBy<FuelStation>(
+                    { !it.isOpen },
+                    { it.priceFor(preferredKey) ?: Double.MAX_VALUE },
+                    { it.distKm ?: Double.MAX_VALUE }
+                )
+            )
+        } else {
+            nearby.sortedBy { it.distKm ?: Double.MAX_VALUE }
+        }
+    }
+
+    val list = if (showFavorites) st.favoriteStations.toList() else displayedNearby
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !showFavorites,
+                        onClick = { view.hap(); showFavorites = false },
+                        label = { Text("Umgebung") },
+                        leadingIcon = { Icon(Icons.Default.LocationOn, null, Modifier.size(18.dp)) }
+                    )
+                    FilterChip(
+                        selected = showFavorites,
+                        onClick = {
+                            view.hap()
+                            showFavorites = true
+                            loadFavorites()
+                        },
+                        label = { Text("Favoriten (${st.favoriteStations.size})") },
+                        leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (!showFavorites) {
+                        IconButton({ view.hap(); searchExpanded = !searchExpanded }) {
+                            Icon(Icons.Default.Search, "Ort suchen")
+                        }
+                    }
+                    IconButton({
+                        view.hap()
+                        if (showFavorites) {
+                            loadFavorites(notifyCache = true)
+                        } else {
+                            val c = coords
+                            if (c != null) loadNearby(c.first, c.second, radiusKm, bypassCache = false, notifyCache = true)
+                            else if (hasLocationPermission(ctx)) useCurrentGps()
+                            else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }
+                    }) {
+                        Icon(Icons.Default.Refresh, "Aktualisieren")
+                    }
+                }
+
+                AnimatedVisibility(!showFavorites && searchExpanded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("PLZ oder Ort") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Button(
+                            onClick = {
+                                view.hap()
+                                if (searchQuery.isBlank()) return@Button
+                                loading = true
+                                errorMsg = ""
+                                scope.launch {
+                                    val res = withContext(Dispatchers.IO) { runCatching { geocodePlace(searchQuery) }.getOrNull() }
+                                    if (res != null) {
+                                        placeLabel = searchQuery.trim()
+                                        coords = res
+                                        searchExpanded = false
+                                        loadNearby(res.first, res.second, radiusKm, bypassCache = true)
+                                    } else {
+                                        loading = false
+                                        errorMsg = "Ort nicht gefunden"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.height(56.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Search, "Suchen")
+                        }
+                    }
+                }
+
+                if (!showFavorites) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = sortByPrice,
+                                onClick = { view.hap(); sortByPrice = true },
+                                label = { Text("Preis") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = !sortByPrice,
+                                onClick = { view.hap(); sortByPrice = false },
+                                label = { Text("Entfernung") }
+                            )
+                        }
+                        items(listOf(2, 5, 10, 15, 25)) { r ->
+                            FilterChip(
+                                selected = radiusKm == r,
+                                onClick = {
+                                    view.hap()
+                                    radiusKm = r
+                                    coords?.let { loadNearby(it.first, it.second, r) }
+                                },
+                                label = { Text("$r km") }
+                            )
+                        }
+                    }
+                    if (placeLabel.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Suche bei: $placeLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (hasLocationPermission(ctx)) {
+                                IconButton({ view.hap(); useCurrentGps() }, Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.MyLocation, "GPS nutzen", Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                val activeUpdatedAt = if (showFavorites) favUpdatedAt else nearbyUpdatedAt
+                if (activeUpdatedAt > 0L) {
+                    Text(
+                        "Stand: ${formatDateTimeShort(activeUpdatedAt)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (loading) {
+            item(key = "loading") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+
+        if (errorMsg.isNotBlank()) {
+            item(key = "error") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        errorMsg,
+                        modifier = Modifier.padding(14.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+
+        if (!showFavorites && permissionDenied && coords == null && !loading) {
+            item(key = "perm") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Standort wird für umliegende Tankstellen benötigt", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Du kannst den Standort freigeben oder oben per PLZ/Ort suchen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton({
+                            permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }) {
+                            Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Standort freigeben")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!loading && list.isEmpty() && errorMsg.isBlank()) {
+            item(key = "empty") {
+                Text(
+                    if (showFavorites) "Noch keine Favoriten gespeichert. Tippe auf den Stern bei einer Tankstelle."
+                    else if (coords == null) "Warte auf Standort oder suche oben nach einer PLZ."
+                    else "Keine Tankstellen im Umkreis gefunden.",
+                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        items(list, key = { it.id }) { station ->
+            StationCard(
+                station = station,
+                car = car,
+                isFavorite = st.isFavorite(station.id),
+                historyCount = st.historyFor(station.id).size,
+                onToggleFavorite = {
+                    view.hap(1)
+                    st.toggleFavorite(station)
+                },
+                onClick = {
+                    view.hap()
+                    selectedStation = station
+                }
+            )
+        }
+
+        item(key = "footer") {
+            Text(
+                "Daten: Tankerkönig / MTS-K",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp)
+            )
+        }
+    }
+
+    selectedStation?.let { initial ->
+        val fresh = st.favoriteStations.find { it.id == initial.id }
+            ?: nearby.find { it.id == initial.id }
+            ?: initial
+        StationDetailSheet(
+            st = st,
+            station = fresh,
+            car = car,
+            onDismiss = { selectedStation = null },
+            onOpenMaps = {
+                val uri = Uri.parse("geo:${fresh.lat},${fresh.lng}?q=${Uri.encode("${fresh.displayName()}, ${fresh.address()}")}")
+                val intent = Intent(Intent.ACTION_VIEW, uri)
+                runCatching { ctx.startActivity(intent) }.onFailure {
+                    Toast.makeText(ctx, "Keine Karten-App gefunden", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StationCard(
+    station: FuelStation,
+    car: Car?,
+    isFavorite: Boolean,
+    historyCount: Int,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val preferredKey = car?.let(::carFuelKey)
+    val otherKeys = listOf("e5", "e10", "diesel").filter { it != preferredKey }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (station.isOpen) Color(0xFF2E7D32) else cs.error)
+                        )
+                        Text(
+                            station.displayName(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val meta = buildList {
+                        station.distKm?.let { add("${f(it, 1)} km") }
+                        add(if (station.isOpen) "Geöffnet" else "Geschlossen")
+                        if (historyCount > 1) add("$historyCount Verlaufswerte")
+                    }.joinToString(" · ")
+                    Text(
+                        meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                    val addr = station.address()
+                    if (addr.isNotBlank()) {
+                        Text(
+                            addr,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onToggleFavorite) {
+                    Icon(
+                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        if (isFavorite) "Aus Favoriten entfernen" else "Als Favorit speichern",
+                        tint = if (isFavorite) OR else cs.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (preferredKey != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            car.fuel,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = cs.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            formatFuelPrice(station.priceFor(preferredKey)),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onPrimaryContainer
+                        )
+                    }
+                }
+            } else if (car != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "${car.fuel} nicht über Tankerkönig verfügbar",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                otherKeys.forEach { key ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = cs.surfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                fuelKeyShort(key),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                            Text(
+                                formatFuelPrice(station.priceFor(key)),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StationDetailSheet(
+    st: Store,
+    station: FuelStation,
+    car: Car?,
+    onDismiss: () -> Unit,
+    onOpenMaps: () -> Unit
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var current by remember(station.id) { mutableStateOf(station) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    val preferredKey = car?.let(::carFuelKey)
+    var chartFuelKey by remember(station.id) { mutableStateOf(preferredKey ?: "e5") }
+
+    LaunchedEffect(station.id) {
+        refreshing = true
+        runCatching { current = st.fetchStationDetail(station).data }
+        refreshing = false
+    }
+
+    val ctx = LocalContext.current
+    val isFav = st.isFavorite(current.id)
+    val history = st.historyFor(current.id)
+    val points = history.mapNotNull { snap -> snap.priceFor(chartFuelKey)?.let { snap.ts to it } }
+    val cs = MaterialTheme.colorScheme
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (preferredKey != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Ausgewählter Kraftstoff · ${car.name}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                car.fuel,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onPrimaryContainer
+                            )
+                        }
+                        Text(
+                            formatFuelPrice(current.priceFor(preferredKey)),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(current.displayName(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    if (current.name.isNotBlank() && current.name != current.brand) {
+                        Text(current.name, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    if (current.address().isNotBlank()) {
+                        Text(current.address(), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
+                    val statusText = buildList {
+                        add(if (current.isOpen) "Geöffnet" else "Geschlossen")
+                        current.distKm?.let { add("${f(it, 1)} km") }
+                        if (current.updatedAt > 0) add("Stand ${formatDateTimeShort(current.updatedAt)}")
+                    }.joinToString(" · ")
+                    Text(statusText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                IconButton({
+                    view.hap(1)
+                    st.toggleFavorite(current)
+                }) {
+                    Icon(
+                        if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
+                        if (isFav) "Aus Favoriten entfernen" else "Als Favorit speichern",
+                        tint = if (isFav) OR else cs.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text("Alle Kraftstoffe", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("e5", "e10", "diesel").forEach { key ->
+                    val isCarFuel = key == preferredKey
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isCarFuel) cs.primaryContainer else cs.surfaceVariant,
+                        modifier = Modifier.weight(1f).clickable { view.hap(); chartFuelKey = key }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                fuelKeyLabel(key),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isCarFuel) cs.onPrimaryContainer else cs.onSurfaceVariant
+                            )
+                            Text(
+                                formatFuelPrice(current.priceFor(key)),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCarFuel) cs.onPrimaryContainer else cs.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { view.hap(); onOpenMaps() },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Map, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Navigation")
+                }
+                OutlinedButton(
+                    onClick = {
+                        view.hap()
+                        scope.launch {
+                            refreshing = true
+                            runCatching {
+                                val res = st.fetchStationDetail(current)
+                                current = res.data
+                                if (res.fromCache) {
+                                    val sec = st.fuelCacheRemainingSec(res.updatedAt)
+                                    val m = sec / 60
+                                    val s = sec % 60
+                                    val wait = if (m > 0) "${m}m ${s}s" else "${s}s"
+                                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in $wait", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            refreshing = false
+                        }
+                    },
+                    enabled = !refreshing,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (refreshing) "Lädt…" else "Aktualisieren")
+                }
+            }
+
+            if (current.openingTimes.isNotEmpty() || current.wholeDay == true) {
+                HorizontalDivider()
+                Text("Öffnungszeiten", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (current.wholeDay == true) {
+                    Text("Durchgehend geöffnet (24h)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                } else {
+                    current.openingTimes.forEach { t ->
+                        Text(t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                }
+            }
+
+            HorizontalDivider()
+            Text("Preisverlauf", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("e5", "e10", "diesel").forEach { key ->
+                    FilterChip(
+                        selected = chartFuelKey == key,
+                        onClick = { view.hap(); chartFuelKey = key },
+                        label = { Text(fuelKeyShort(key)) }
+                    )
+                }
+            }
+
+            if (points.isNotEmpty()) {
+                val minP = points.minOf { it.second }
+                val maxP = points.maxOf { it.second }
+                val avgP = points.map { it.second }.average()
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryChip("Min", formatFuelPrice(minP), Modifier.weight(1f))
+                    SummaryChip("Ø", formatFuelPrice(avgP), Modifier.weight(1f))
+                    SummaryChip("Max", formatFuelPrice(maxP), Modifier.weight(1f))
+                }
+                PriceLineChart(points)
+                val recent = points.reversed()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    recent.take(20).forEachIndexed { idx, (ts, price) ->
+                        val prev = recent.getOrNull(idx + 1)?.second
+                        val diff = prev?.let { price - it }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                formatDateTimeShort(ts),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (diff != null && kotlin.math.abs(diff) >= 0.0005) {
+                                Text(
+                                    (if (diff > 0) "+" else "") + f(diff, 3),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (diff > 0) RED else Color(0xFF2E7D32),
+                                    modifier = Modifier.padding(end = 10.dp)
+                                )
+                            }
+                            Text(formatFuelPrice(price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "Noch keine Verlaufswerte für ${fuelKeyLabel(chartFuelKey)}. Mit jedem Abruf wird der Preis gespeichert.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryChip(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun PriceLineChart(pts: List<Pair<Long, Double>>) {
+    val view = LocalView.current
+    if (pts.size < 2) {
+        Text(
+            "Ab dem 2. Datenpunkt erscheint das Diagramm.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+        return
+    }
+    var sel by remember(pts) { mutableIntStateOf(pts.lastIndex) }
+    val mn = pts.minOf { it.second }
+    val mx = pts.maxOf { it.second }
+    val rg = if (mx > mn) mx - mn else 0.01
+    val col = MaterialTheme.colorScheme.primary
+    val grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f)
+    fun xs(i: Int, w: Float) = 20f + i * (w - 40f) / (pts.size - 1)
+    fun pick(x: Float, w: Int) = ((x - 20f) / (w - 40f) * (pts.size - 1)).roundToInt().coerceIn(0, pts.lastIndex)
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "${formatFuelPrice(pts[sel].second)} · ${formatDateTimeShort(pts[sel].first)}",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = col
+        )
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+                .pointerInput(pts) {
+                    detectTapGestures { o ->
+                        val q = pick(o.x, size.width)
+                        if (q != sel) { view.hap(); sel = q }
+                    }
+                }
+                .pointerInput(pts) {
+                    detectHorizontalDragGestures { c, _ ->
+                        val q = pick(c.position.x, size.width)
+                        if (q != sel) { view.hap(); sel = q }
+                    }
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            fun yy(v: Double) = h - 20f - ((v - mn) / rg).toFloat() * (h - 40f)
+            for (g in 0..3) {
+                drawLine(grid, Offset(0f, 20f + g * (h - 40f) / 3), Offset(w, 20f + g * (h - 40f) / 3))
+            }
+            val path = Path().apply {
+                pts.forEachIndexed { i, p ->
+                    if (i == 0) moveTo(xs(i, w), yy(p.second)) else lineTo(xs(i, w), yy(p.second))
+                }
+            }
+            val fill = Path().apply {
+                addPath(path)
+                lineTo(xs(pts.lastIndex, w), h)
+                lineTo(xs(0, w), h)
+                close()
+            }
+            drawPath(fill, col.copy(alpha = .12f))
+            drawPath(path, col, style = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            pts.forEachIndexed { i, p -> drawCircle(col, 5f, Offset(xs(i, w), yy(p.second))) }
+            val sx = xs(sel, w)
+            drawLine(col.copy(alpha = .4f), Offset(sx, 0f), Offset(sx, h), 2f)
+            drawCircle(col, 12f, Offset(sx, yy(pts[sel].second)))
+            drawCircle(Color.White, 6f, Offset(sx, yy(pts[sel].second)))
+        }
+    }
+}
