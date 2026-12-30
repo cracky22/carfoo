@@ -1,5 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
+    <release version="1.2.8" code="16">
+        <change>ADD: onboarding / first run wizard screen</change>
+    </release>
     <release version="1.2.7" code="15">
         <change>ADD: price change filtering and date/time formatting</change>
         <change>CHANGED: edited Cache active toasts</change>
