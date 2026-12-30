@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Settings
@@ -163,6 +164,8 @@ private fun SplashOverlay(onFinished: () -> Unit) {
     }
 }
 
+private enum class AppTab { TIMELINE, STATIONS, STATS, CARS, SETTINGS }
+
 @Composable
 fun App(st: Store, splashActive: Boolean = false) {
     val scope = rememberCoroutineScope()
@@ -181,7 +184,11 @@ fun App(st: Store, splashActive: Boolean = false) {
             showSyncBar = false
         }
     }
-    var tab by remember { mutableIntStateOf(if (st.cars.none { !it.del }) 2 else 0) }
+    val fuelApiActive = st.canUseFuelApi()
+    var tab by remember { mutableStateOf(if (st.cars.none { !it.del }) AppTab.CARS else AppTab.TIMELINE) }
+    LaunchedEffect(fuelApiActive) {
+        if (!fuelApiActive && tab == AppTab.STATIONS) tab = AppTab.TIMELINE
+    }
     var sheet by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Entry?>(null) }
     var reminderCar by remember { mutableStateOf<Car?>(null) }
@@ -220,7 +227,7 @@ fun App(st: Store, splashActive: Boolean = false) {
     Scaffold(
         topBar = {
             AnimatedVisibility(
-                tab < 2,
+                tab == AppTab.TIMELINE || tab == AppTab.STATIONS || tab == AppTab.STATS,
                 enter = expandVertically(tween(220), expandFrom = Alignment.Top) + fadeIn(tween(220)),
                 exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Top) + fadeOut(tween(150))
             ) {
@@ -229,15 +236,19 @@ fun App(st: Store, splashActive: Boolean = false) {
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-                listOf(
-                    "Verlauf" to Icons.Default.Timeline,
-                    "Statistik" to Icons.Default.BarChart,
-                    "Autos" to Icons.Default.DirectionsCar,
-                    "Einstellungen" to Icons.Default.Settings
-                ).forEachIndexed { i, (n, ic) ->
+                val navItems = buildList {
+                    add(Triple(AppTab.TIMELINE, "Verlauf", Icons.Default.Timeline))
+                    if (fuelApiActive) {
+                        add(Triple(AppTab.STATIONS, "Tanken", Icons.Default.LocalGasStation))
+                    }
+                    add(Triple(AppTab.STATS, "Statistik", Icons.Default.BarChart))
+                    add(Triple(AppTab.CARS, "Autos", Icons.Default.DirectionsCar))
+                    add(Triple(AppTab.SETTINGS, "Einstellungen", Icons.Default.Settings))
+                }
+                navItems.forEach { (id, n, ic) ->
                     NavigationBarItem(
-                        tab == i,
-                        { if (tab != i) view.hap(); tab = i },
+                        tab == id,
+                        { if (tab != id) view.hap(); tab = id },
                         { Icon(ic, n) },
                         label = { Text(n, maxLines = 1) },
                         alwaysShowLabel = false
@@ -246,7 +257,11 @@ fun App(st: Store, splashActive: Boolean = false) {
             }
         },
         floatingActionButton = {
-            AnimatedVisibility(tab < 2 && car != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+            AnimatedVisibility(
+                (tab == AppTab.TIMELINE || tab == AppTab.STATS) && car != null,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut()
+            ) {
                 FloatingActionButton({ view.hap(); sheet = true }, shape = CircleShape) {
                     Icon(Icons.Default.Add, "Neu")
                 }
@@ -279,12 +294,20 @@ fun App(st: Store, splashActive: Boolean = false) {
                             rememberSharedContentState("year_review"),
                             animatedVisibilityScope = this
                         )
-                        when {
-                            t == 2 -> CarsScreen(st) { reminderCar = it }
-                            t == 3 -> SettingsScreen(st, car) { y -> reviewYear = y }
-                            car == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
-                            t == 0 -> Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y }, reviewMod)
-                            else -> StatsScreen(st, car, reviewMod) { y -> reviewYear = y }
+                        when (t) {
+                            AppTab.CARS -> CarsScreen(st) { reminderCar = it }
+                            AppTab.SETTINGS -> SettingsScreen(st, car) { y -> reviewYear = y }
+                            AppTab.STATIONS -> StationsScreen(st, car)
+                            AppTab.TIMELINE -> if (car == null) {
+                                Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
+                            } else {
+                                Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y }, reviewMod)
+                            }
+                            AppTab.STATS -> if (car == null) {
+                                Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
+                            } else {
+                                StatsScreen(st, car, reviewMod) { y -> reviewYear = y }
+                            }
                         }
                     }
                 }
