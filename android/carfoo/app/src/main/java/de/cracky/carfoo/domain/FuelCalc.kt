@@ -3,6 +3,7 @@ package de.cracky.carfoo
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 val CAL_FACTOR_RANGE = 0.4..2.0
@@ -58,6 +59,19 @@ fun segments(es: List<Entry>): List<Seg> {
 
 /** Verbrauch (L/100km) je Volltankung, die einen Abschnitt abschließt. */
 fun consMap(es: List<Entry>): Map<String, Double> = segments(es).associate { it.e.id to it.liters / it.dist * 100 }
+
+fun filterPriceChanges(pts: List<Pair<Long, Double>>, epsilon: Double = 0.0005): List<Pair<Long, Double>> {
+    if (pts.isEmpty()) return emptyList()
+    val sorted = pts.sortedBy { it.first }
+    val out = ArrayList<Pair<Long, Double>>(sorted.size)
+    for (p in sorted) {
+        val last = out.lastOrNull()
+        if (last == null || abs(p.second - last.second) >= epsilon) {
+            out.add(p)
+        }
+    }
+    return out
+}
 
 /** Ladezustandsbereich (Start- bis Ziel-Prozent) für EV-Ladevorgänge. */
 data class SocRange(val start: Int, val end: Int, val estimated: Boolean)
