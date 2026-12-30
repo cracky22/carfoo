@@ -65,6 +65,12 @@ class Store(ctx: Context) {
     var calVersion by mutableIntStateOf(0)
 
     private val fuelClient = TankerkoenigClient(apiKey = { fuelApiKey })
+    private var nearbyCacheKey: String = ""
+    private var nearbyCacheAt: Long = 0L
+    private var nearbyCacheList: List<FuelStation> = emptyList()
+    private var favoritesLastFetchAt: Long = 0L
+    private val detailCache = mutableMapOf<String, FuelStation>()
+    private val detailCacheAt = mutableMapOf<String, Long>()
 
     private val api = ApiClient(
         baseUrl = { url },
@@ -320,19 +326,47 @@ class Store(ctx: Context) {
         fuelClient.testConnection()
     }
 
-    suspend fun fetchNearbyStations(lat: Double, lng: Double, radiusKm: Int): List<FuelStation> = withContext(Dispatchers.IO) {
+    private fun nearbyKey(lat: Double, lng: Double, radiusKm: Int): String =
+        "${String.format(java.util.Locale.US, "%.2f", lat)},${String.format(java.util.Locale.US, "%.2f", lng)},$radiusKm"
+
+    fun fuelCacheRemainingSec(updatedAt: Long): Int {
+        val left = FUEL_CACHE_MS - (System.currentTimeMillis() - updatedAt)
+        return if (left > 0L) ((left + 999L) / 1000L).toInt() else 0
+    }
+
+    suspend fun fetchNearbyStations(
+        lat: Double,
+        lng: Double,
+        radiusKm: Int,
+        bypassCache: Boolean = false
+    ): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
+        val key = nearbyKey(lat, lng, radiusKm)
+        val now = System.currentTimeMillis()
+        if (!bypassCache && nearbyCacheList.isNotEmpty() && nearbyCacheKey == key && (now - nearbyCacheAt) < FUEL_CACHE_MS) {
+            return@withContext FuelFetchResult(nearbyCacheList, true, nearbyCacheAt)
+        }
         val list = fuelClient.fetchNearby(lat, lng, radiusKm, sortByDist = true)
+        val ts = System.currentTimeMillis()
+        nearbyCacheKey = key
+        nearbyCacheAt = ts
+        nearbyCacheList = list
         withContext(Dispatchers.Main) {
             list.forEach { applyStationUpdate(it) }
             saveStationsData()
         }
-        list
+        FuelFetchResult(list, false, ts)
     }
 
-    suspend fun refreshFavoritesPrices(): List<FuelStation> = withContext(Dispatchers.IO) {
+    suspend fun refreshFavoritesPrices(): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
         val ids = favoriteStations.map { it.id }
-        if (ids.isEmpty()) return@withContext emptyList()
+        if (ids.isEmpty()) return@withContext FuelFetchResult(emptyList(), true, favoritesLastFetchAt)
+        val now = System.currentTimeMillis()
+        if (favoritesLastFetchAt > 0L && (now - favoritesLastFetchAt) < FUEL_CACHE_MS) {
+            return@withContext FuelFetchResult(favoriteStations.toList(), true, favoritesLastFetchAt)
+        }
         val snaps = fuelClient.fetchPrices(ids)
+        val ts = System.currentTimeMillis()
+        favoritesLastFetchAt = ts
         withContext(Dispatchers.Main) {
             for (i in favoriteStations.indices) {
                 val stn = favoriteStations[i]
@@ -347,18 +381,73 @@ class Store(ctx: Context) {
                 recordSnapshot(stn.id, snap, persist = false)
             }
             saveStationsData()
-            favoriteStations.toList()
+            FuelFetchResult(favoriteStations.toList(), false, ts)
         }
     }
 
-    suspend fun fetchStationDetail(station: FuelStation): FuelStation = withContext(Dispatchers.IO) {
+    suspend fun fetchStationDetail(station: FuelStation): FuelFetchResult<FuelStation> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cachedAt = detailCacheAt[station.id] ?: 0L
+        val cached = detailCache[station.id]
+        if (cached != null && (now - cachedAt) < FUEL_CACHE_MS) {
+            return@withContext FuelFetchResult(cached, true, cachedAt)
+        }
         val detailed = fuelClient.fetchDetail(station.id, station)
+        val ts = System.currentTimeMillis()
+        detailCache[station.id] = detailed
+        detailCacheAt[station.id] = ts
         withContext(Dispatchers.Main) {
             applyStationUpdate(detailed)
             saveStationsData()
         }
-        detailed
+        FuelFetchResult(detailed, false, ts)
     }
+
+    private fun decodeStation(o: JSONObject): FuelStation {
+        val openTimes = o.optJSONArray("openingTimes")?.let { arr ->
+            List(arr.length()) { idx -> arr.optString(idx) }
+        } ?: emptyList()
+        return FuelStation(
+            id = o.optString("id"),
+            name = o.optString("name"),
+            brand = o.optString("brand"),
+            street = o.optString("street"),
+            houseNumber = o.optString("houseNumber"),
+            postCode = o.optString("postCode"),
+            place = o.optString("place"),
+            lat = o.optDouble("lat", 0.0),
+            lng = o.optDouble("lng", 0.0),
+            distKm = if (o.has("distKm") && !o.isNull("distKm")) o.optDouble("distKm") else null,
+            isOpen = o.optBoolean("isOpen", false),
+            e5 = if (o.has("e5") && !o.isNull("e5")) o.optDouble("e5") else null,
+            e10 = if (o.has("e10") && !o.isNull("e10")) o.optDouble("e10") else null,
+            diesel = if (o.has("diesel") && !o.isNull("diesel")) o.optDouble("diesel") else null,
+            wholeDay = if (o.has("wholeDay") && !o.isNull("wholeDay")) o.optBoolean("wholeDay") else null,
+            openingTimes = openTimes,
+            updatedAt = o.optLong("updatedAt", 0L)
+        )
+    }
+
+    private fun encodeStation(s: FuelStation): JSONObject = JSONObject()
+        .put("id", s.id)
+        .put("name", s.name)
+        .put("brand", s.brand)
+        .put("street", s.street)
+        .put("houseNumber", s.houseNumber)
+        .put("postCode", s.postCode)
+        .put("place", s.place)
+        .put("lat", s.lat)
+        .put("lng", s.lng)
+        .apply {
+            s.distKm?.let { put("distKm", it) }
+            s.e5?.let { put("e5", it) }
+            s.e10?.let { put("e10", it) }
+            s.diesel?.let { put("diesel", it) }
+            s.wholeDay?.let { put("wholeDay", it) }
+        }
+        .put("isOpen", s.isOpen)
+        .put("openingTimes", JSONArray(s.openingTimes))
+        .put("updatedAt", s.updatedAt)
 
     private fun loadStationsData() {
         if (!stationsFile.exists()) return
@@ -366,31 +455,14 @@ class Store(ctx: Context) {
             val root = JSONObject(stationsFile.readText())
             val favs = root.optJSONArray("favorites") ?: JSONArray()
             for (i in 0 until favs.length()) {
-                val o = favs.getJSONObject(i)
-                val openTimes = o.optJSONArray("openingTimes")?.let { arr ->
-                    List(arr.length()) { idx -> arr.optString(idx) }
-                } ?: emptyList()
-                favoriteStations.add(
-                    FuelStation(
-                        id = o.optString("id"),
-                        name = o.optString("name"),
-                        brand = o.optString("brand"),
-                        street = o.optString("street"),
-                        houseNumber = o.optString("houseNumber"),
-                        postCode = o.optString("postCode"),
-                        place = o.optString("place"),
-                        lat = o.optDouble("lat", 0.0),
-                        lng = o.optDouble("lng", 0.0),
-                        distKm = if (o.has("distKm") && !o.isNull("distKm")) o.optDouble("distKm") else null,
-                        isOpen = o.optBoolean("isOpen", false),
-                        e5 = if (o.has("e5") && !o.isNull("e5")) o.optDouble("e5") else null,
-                        e10 = if (o.has("e10") && !o.isNull("e10")) o.optDouble("e10") else null,
-                        diesel = if (o.has("diesel") && !o.isNull("diesel")) o.optDouble("diesel") else null,
-                        wholeDay = if (o.has("wholeDay") && !o.isNull("wholeDay")) o.optBoolean("wholeDay") else null,
-                        openingTimes = openTimes,
-                        updatedAt = o.optLong("updatedAt", 0L)
-                    )
-                )
+                favoriteStations.add(decodeStation(favs.getJSONObject(i)))
+            }
+            favoritesLastFetchAt = root.optLong("favoritesLastFetchAt", 0L)
+            nearbyCacheKey = root.optString("nearbyCacheKey", "")
+            nearbyCacheAt = root.optLong("nearbyCacheAt", 0L)
+            val cachedNearby = root.optJSONArray("nearbyCache") ?: JSONArray()
+            if (cachedNearby.length() > 0) {
+                nearbyCacheList = List(cachedNearby.length()) { i -> decodeStation(cachedNearby.getJSONObject(i)) }
             }
             val hist = root.optJSONObject("history") ?: JSONObject()
             val keys = hist.keys()
@@ -416,30 +488,9 @@ class Store(ctx: Context) {
     private fun saveStationsData() {
         runCatching {
             val favs = JSONArray()
-            favoriteStations.forEach { s ->
-                favs.put(
-                    JSONObject()
-                        .put("id", s.id)
-                        .put("name", s.name)
-                        .put("brand", s.brand)
-                        .put("street", s.street)
-                        .put("houseNumber", s.houseNumber)
-                        .put("postCode", s.postCode)
-                        .put("place", s.place)
-                        .put("lat", s.lat)
-                        .put("lng", s.lng)
-                        .apply {
-                            s.distKm?.let { put("distKm", it) }
-                            s.e5?.let { put("e5", it) }
-                            s.e10?.let { put("e10", it) }
-                            s.diesel?.let { put("diesel", it) }
-                            s.wholeDay?.let { put("wholeDay", it) }
-                        }
-                        .put("isOpen", s.isOpen)
-                        .put("openingTimes", JSONArray(s.openingTimes))
-                        .put("updatedAt", s.updatedAt)
-                )
-            }
+            favoriteStations.forEach { favs.put(encodeStation(it)) }
+            val cachedNearby = JSONArray()
+            nearbyCacheList.forEach { cachedNearby.put(encodeStation(it)) }
             val hist = JSONObject()
             stationHistory.forEach { (id, snaps) ->
                 val arr = JSONArray()
@@ -460,6 +511,10 @@ class Store(ctx: Context) {
             stationsFile.writeText(
                 JSONObject()
                     .put("favorites", favs)
+                    .put("favoritesLastFetchAt", favoritesLastFetchAt)
+                    .put("nearbyCacheKey", nearbyCacheKey)
+                    .put("nearbyCacheAt", nearbyCacheAt)
+                    .put("nearbyCache", cachedNearby)
                     .put("history", hist)
                     .toString()
             )

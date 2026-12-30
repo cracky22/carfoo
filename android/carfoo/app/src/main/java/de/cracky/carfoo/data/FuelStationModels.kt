@@ -1,5 +1,13 @@
 package de.cracky.carfoo
 
+const val FUEL_CACHE_MS = 5 * 60 * 1000L
+
+data class FuelFetchResult<T>(
+    val data: T,
+    val fromCache: Boolean,
+    val updatedAt: Long
+)
+
 data class FuelProvider(
     val id: String,
     val label: String,
