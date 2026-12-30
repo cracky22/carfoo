@@ -1,6 +1,8 @@
 package de.cracky.carfoo
 
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,8 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +66,10 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     var providerExpanded by remember { mutableStateOf(false) }
     var fuelStatus by remember { mutableStateOf("") }
     var testingFuel by remember { mutableStateOf(false) }
+    var showFuelSetupDialog by remember { mutableStateOf(false) }
+    var fuelKeyDraft by remember { mutableStateOf("") }
+    var fuelDialogKeyVisible by remember { mutableStateOf(false) }
+    val selectedProvider = FUEL_PROVIDERS.find { it.id == st.fuelApiProvider } ?: FUEL_PROVIDERS.first()
     val view = LocalView.current
     val ctx = LocalContext.current
 
@@ -125,10 +135,17 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(st.useFuelApi, { view.hap(); st.useFuelApi = it; st.pref() })
+            Switch(st.useFuelApi, { enabled ->
+                view.hap()
+                st.useFuelApi = enabled
+                st.pref()
+                if (enabled && st.fuelApiKey.isBlank()) {
+                    fuelKeyDraft = st.fuelApiKey
+                    showFuelSetupDialog = true
+                }
+            })
         }
         AnimatedVisibility(st.useFuelApi) {
-            val selectedProvider = FUEL_PROVIDERS.find { it.id == st.fuelApiProvider } ?: FUEL_PROVIDERS.first()
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExposedDropdownMenuBox(
                     expanded = providerExpanded,
@@ -249,5 +266,71 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text("Feedback geben")
         }
+    }
+
+    if (showFuelSetupDialog) {
+        AlertDialog(
+            onDismissRequest = { showFuelSetupDialog = false },
+            title = { Text("Tankstellen-API einrichten") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Möchtest du dich bei ${selectedProvider.label} registrieren, um einen API-Key zu erhalten, oder bereits einen Key eingeben?",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            view.hap()
+                            runCatching {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(selectedProvider.registerUrl)))
+                            }.onFailure {
+                                Toast.makeText(ctx, "Browser konnte nicht geöffnet werden", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.OpenInBrowser, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Bei ${selectedProvider.label} registrieren")
+                    }
+                    OutlinedTextField(
+                        value = fuelKeyDraft,
+                        onValueChange = { fuelKeyDraft = it.trim() },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(selectedProvider.keyHint) },
+                        singleLine = true,
+                        visualTransformation = if (fuelDialogKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton({ fuelDialogKeyVisible = !fuelDialogKeyVisible }) {
+                                Icon(
+                                    if (fuelDialogKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    if (fuelDialogKeyVisible) "Verbergen" else "Anzeigen"
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        view.hap(1)
+                        st.fuelApiKey = fuelKeyDraft.trim()
+                        st.pref()
+                        showFuelSetupDialog = false
+                    },
+                    enabled = fuelKeyDraft.isNotBlank()
+                ) {
+                    Text("Speichern")
+                }
+            },
+            dismissButton = {
+                TextButton({ showFuelSetupDialog = false }) {
+                    Text("Später")
+                }
+            }
+        )
     }
 }
