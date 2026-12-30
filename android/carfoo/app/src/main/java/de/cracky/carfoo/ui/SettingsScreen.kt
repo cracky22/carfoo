@@ -69,7 +69,8 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     var showFuelSetupDialog by remember { mutableStateOf(false) }
     var fuelKeyDraft by remember { mutableStateOf("") }
     var fuelDialogKeyVisible by remember { mutableStateOf(false) }
-    val selectedProvider = FUEL_PROVIDERS.find { it.id == st.fuelApiProvider } ?: FUEL_PROVIDERS.first()
+    val selectedProvider = fuelProviderById(st.fuelApiProvider)
+    val selectedApiKey = st.fuelApiKeyFor(selectedProvider.id)
     val view = LocalView.current
     val ctx = LocalContext.current
 
@@ -128,9 +129,9 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Tankstellen-API nutzen", style = MaterialTheme.typography.titleMedium)
+                Text("Tank- & Lade-API nutzen", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Spritpreise in der Nähe & Favoriten",
+                    "Tankstellen, Ladesäulen & Favoriten",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -139,8 +140,8 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                 view.hap()
                 st.useFuelApi = enabled
                 st.pref()
-                if (enabled && st.fuelApiKey.isBlank()) {
-                    fuelKeyDraft = st.fuelApiKey
+                if (enabled && st.fuelApiKeyFor(selectedProvider.id).isBlank()) {
+                    fuelKeyDraft = ""
                     showFuelSetupDialog = true
                 }
             })
@@ -171,15 +172,20 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                                     view.hap()
                                     st.fuelApiProvider = p.id
                                     st.pref()
+                                    fuelStatus = ""
                                     providerExpanded = false
+                                    if (st.fuelApiKeyFor(p.id).isBlank()) {
+                                        fuelKeyDraft = ""
+                                        showFuelSetupDialog = true
+                                    }
                                 }
                             )
                         }
                     }
                 }
                 OutlinedTextField(
-                    value = st.fuelApiKey,
-                    onValueChange = { st.fuelApiKey = it.trim(); st.pref() },
+                    value = selectedApiKey,
+                    onValueChange = { st.setFuelApiKeyFor(selectedProvider.id, it) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(selectedProvider.keyHint) },
                     singleLine = true,
@@ -212,7 +218,7 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                     onClick = {
                         view.hap()
                         st.pref()
-                        if (st.fuelApiKey.isBlank()) {
+                        if (selectedApiKey.isBlank()) {
                             fuelStatus = "Bitte zuerst einen API-Key eingeben"
                             return@Button
                         }
@@ -220,7 +226,7 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                         fuelStatus = "Teste Verbindung…"
                         scope.launch {
                             fuelStatus = try {
-                                st.testFuelApi()
+                                st.testFuelApi(selectedProvider.id)
                             } catch (e: Exception) {
                                 "Fehler: ${e.message}"
                             } finally {
@@ -269,9 +275,10 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     }
 
     if (showFuelSetupDialog) {
+        val setupTitle = if (selectedProvider.isElectric) "OpenChargeMap einrichten" else "Tankstellen-API einrichten"
         AlertDialog(
             onDismissRequest = { showFuelSetupDialog = false },
-            title = { Text("Tankstellen-API einrichten") },
+            title = { Text(setupTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -317,8 +324,7 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                 TextButton(
                     onClick = {
                         view.hap(1)
-                        st.fuelApiKey = fuelKeyDraft.trim()
-                        st.pref()
+                        st.setFuelApiKeyFor(selectedProvider.id, fuelKeyDraft)
                         showFuelSetupDialog = false
                     },
                     enabled = fuelKeyDraft.isNotBlank()

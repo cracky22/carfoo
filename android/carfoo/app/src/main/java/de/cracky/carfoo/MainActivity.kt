@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -184,8 +185,13 @@ fun App(st: Store, splashActive: Boolean = false) {
             showSyncBar = false
         }
     }
+    val cars = st.cars.filter { !it.del }
+    val car = cars.find { it.id == st.sel } ?: cars.firstOrNull()
     val fuelApiActive = st.canUseFuelApi()
     var tab by remember { mutableStateOf(if (st.cars.none { !it.del }) AppTab.CARS else AppTab.TIMELINE) }
+    LaunchedEffect(car?.id, car?.fuel) {
+        if (car != null) st.syncProviderForCar(car)
+    }
     LaunchedEffect(fuelApiActive) {
         if (!fuelApiActive && tab == AppTab.STATIONS) tab = AppTab.TIMELINE
     }
@@ -196,8 +202,6 @@ fun App(st: Store, splashActive: Boolean = false) {
     var showDebug by remember { mutableStateOf(false) }
     var changelogReleases by remember { mutableStateOf<List<ChangelogRelease>>(emptyList()) }
     var pendingVersionCode by remember { mutableIntStateOf(-1) }
-    val cars = st.cars.filter { !it.del }
-    val car = cars.find { it.id == st.sel } ?: cars.firstOrNull()
 
     LaunchedEffect(Unit) {
         ReminderNotifier.ensureChannel(ctx)
@@ -239,7 +243,14 @@ fun App(st: Store, splashActive: Boolean = false) {
                 val navItems = buildList {
                     add(Triple(AppTab.TIMELINE, "Verlauf", Icons.Default.Timeline))
                     if (fuelApiActive) {
-                        add(Triple(AppTab.STATIONS, "Tanken", Icons.Default.LocalGasStation))
+                        val isEvProvider = st.fuelApiProvider == PROVIDER_OPENCHARGEMAP
+                        add(
+                            Triple(
+                                AppTab.STATIONS,
+                                if (isEvProvider) "Laden" else "Tanken",
+                                if (isEvProvider) Icons.Default.EvStation else Icons.Default.LocalGasStation
+                            )
+                        )
                     }
                     add(Triple(AppTab.STATS, "Statistik", Icons.Default.BarChart))
                     add(Triple(AppTab.CARS, "Autos", Icons.Default.DirectionsCar))
