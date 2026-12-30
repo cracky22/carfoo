@@ -228,4 +228,53 @@ class CarfooCalcTest {
         assertEquals(15.0, rev.avgCons!!, 0.001)
         assertEquals(0.4, rev.avgPpl!!, 0.001)
     }
+
+    @Test
+    fun evSocRangeEstimatesWhenUnsetAndDrivesRangeAndCalibration() {
+        val ev = Car(id = "ev1", name = "EV", fuel = ELECTRIC_FUEL, tank = 80.0, km = 1500)
+        val nonEv = Car(id = "c1", name = "Benziner", fuel = "Super E5", tank = 50.0, km = 1500)
+
+        // Full charge of 60 kWh into 80 kWh battery -> 75% charged -> ~25% to 100%
+        val estFull = estimateSocRange(ev, emptyList(), entryKm = 1000, chargedKwh = 60.0, full = true)!!
+        assertTrue(estFull.estimated)
+        assertEquals(25, estFull.start)
+        assertEquals(100, estFull.end)
+
+        // Non-EV returns null
+        assertNull(resolveEntrySocRange(nonEv, Entry(id = "x", carId = "c1", type = "fuel", km = 1000, liters = 30.0), emptyList()))
+
+        val entries = listOf(
+            // 1000 -> 1500: 100 kWh / 500 km = 20 kWh/100km => full range = 400 km
+            Entry(id = "f1", carId = "ev1", type = "fuel", date = ts(2026, 1, 1), km = 1000, liters = 60.0, total = 24.0, full = true),
+            Entry(id = "f2", carId = "ev1", type = "fuel", date = ts(2026, 1, 10), km = 1500, liters = 100.0, total = 40.0, full = true),
+            // Partial charge to explicit 80% after driving 200 km (50% used -> 50% -> 80% = 24 kWh)
+            Entry(id = "f3", carId = "ev1", type = "fuel", date = ts(2026, 1, 15), km = 1700, liters = 24.0, total = 9.6, full = false, socStart = 50, socEnd = 80)
+        )
+
+        // Explicit SoC is preserved
+        val explicit = resolveEntrySocRange(ev, entries[2], entries)!!
+        assertFalse(explicit.estimated)
+        assertEquals(50, explicit.start)
+        assertEquals(80, explicit.end)
+
+        // Remaining range anchored at 80% of 400 km = 320 km
+        val s = calc(ev, entries)
+        assertEquals(20.0, s.avg!!, 0.001)
+        assertEquals(320.0, s.rem!!, 0.1)
+
+        // Calibration factor at 80% SoC: car reports 256 km -> implied 100% range is 320 km -> factor 0.8
+        val cal = computeCalibrationFactor(ev, entries, reportedRemainingKm = 256.0, useSmartAvg = false)!!
+        assertEquals(0.8, cal, 0.001)
+
+        // Partial estimate with history: drove 200 km after 80% charge at 20 kWh/100km -> used 40 kWh (50%) -> ~30% start + 30 kWh (37.5%) -> ~68%
+        val estPartial = estimateSocRange(ev, entries, entryKm = 1900, chargedKwh = 30.0, full = false)!!
+        assertTrue(estPartial.estimated)
+        assertEquals(30, estPartial.start)
+        assertEquals(68, estPartial.end)
+
+        // Fallback partial estimate without history uses 80% target
+        val estFallback = estimateSocRange(ev, emptyList(), entryKm = 1000, chargedKwh = 40.0, full = false)!!
+        assertEquals(30, estFallback.start)
+        assertEquals(80, estFallback.end)
+    }
 }
