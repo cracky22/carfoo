@@ -830,8 +830,9 @@ private fun StationDetailSheet(
                     SummaryChip("Ø", formatFuelPrice(avgP), Modifier.weight(1f))
                     SummaryChip("Max", formatFuelPrice(maxP), Modifier.weight(1f))
                 }
-                PriceLineChart(points)
-                val recent = points.reversed()
+                val changePoints = filterPriceChanges(points)
+                PriceLineChart(changePoints)
+                val recent = changePoints.reversed()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     recent.take(20).forEachIndexed { idx, (ts, price) ->
                         val prev = recent.getOrNull(idx + 1)?.second
@@ -841,7 +842,7 @@ private fun StationDetailSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                formatDateTimeShort(ts),
+                                formatTimeOrDate(ts),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
@@ -906,7 +907,7 @@ private fun PriceLineChart(pts: List<Pair<Long, Double>>) {
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            "${formatFuelPrice(pts[sel].second)} · ${formatDateTimeShort(pts[sel].first)}",
+            "${formatFuelPrice(pts[sel].second)} · ${formatTimeOrDate(pts[sel].first)}",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             color = col

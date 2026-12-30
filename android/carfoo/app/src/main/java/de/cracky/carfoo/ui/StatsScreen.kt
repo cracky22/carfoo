@@ -47,7 +47,11 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 @Composable
-fun LineChart(pts: List<Pair<Long, Double>>, unit: String) {
+fun LineChart(
+    pts: List<Pair<Long, Double>>,
+    unit: String,
+    formatX: (Long) -> String = ::dt
+) {
     val view = LocalView.current
     if (pts.size < 2) {
         Text("zu wenig Daten", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -64,7 +68,7 @@ fun LineChart(pts: List<Pair<Long, Double>>, unit: String) {
     fun xs(i: Int, w: Float) = 24f + i * (w - 48f) / (pts.size - 1)
     fun pick(x: Float, w: Int) = ((x - 24f) / (w - 48f) * (pts.size - 1)).roundToInt().coerceIn(0, pts.lastIndex)
 
-    Text("${f(pts[sel].second)} $unit · ${dt(pts[sel].first)}", style = MaterialTheme.typography.titleMedium, color = col)
+    Text("${f(pts[sel].second)} $unit · ${formatX(pts[sel].first)}", style = MaterialTheme.typography.titleMedium, color = col)
     Canvas(
         Modifier
             .fillMaxWidth()
@@ -174,10 +178,11 @@ fun StatsScreen(st: Store, car: Car, reviewModifier: Modifier = Modifier, onOpen
     var metric by remember { mutableStateOf("cons") }
     val data = when (metric) {
         "cons" -> s.cons
-        "ppl" -> s.ppl
+        "ppl" -> filterPriceChanges(s.ppl)
         "cost" -> s.monthly
         else -> s.kms
     }
+    val formatX: (Long) -> String = if (metric == "ppl") { { formatTimeOrDate(it) } } else ::dt
     val (unit, title) = when (metric) {
         "cons" -> consUnit(car) to "Verbrauch"
         "ppl" -> priceUnit(car) to priceLabel(car)
@@ -233,7 +238,7 @@ fun StatsScreen(st: Store, car: Car, reviewModifier: Modifier = Modifier, onOpen
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
-                LineChart(data, unit)
+                LineChart(data, unit, formatX)
             }
         }
         items(cards.chunked(2)) { row ->

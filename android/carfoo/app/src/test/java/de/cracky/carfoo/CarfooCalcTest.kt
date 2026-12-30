@@ -277,4 +277,28 @@ class CarfooCalcTest {
         assertEquals(30, estFallback.start)
         assertEquals(80, estFallback.end)
     }
+
+    @Test
+    fun filterPriceChangesDropsUnchangedAndFormatsSameDayAsTime() {
+        val raw = listOf(
+            ts(2026, 12, 29, 10) to 1.759,
+            ts(2026, 12, 29, 11) to 1.759,
+            ts(2026, 12, 29, 12) to 1.789,
+            ts(2026, 12, 30, 8) to 1.789,
+            ts(2026, 12, 30, 9) to 1.769,
+            ts(2026, 12, 30, 10) to 1.7694
+        )
+        val filtered = filterPriceChanges(raw)
+        assertEquals(3, filtered.size)
+        assertEquals(ts(2026, 12, 29, 10), filtered[0].first)
+        assertEquals(1.759, filtered[0].second, 0.0001)
+        assertEquals(ts(2026, 12, 29, 12), filtered[1].first)
+        assertEquals(1.789, filtered[1].second, 0.0001)
+        assertEquals(ts(2026, 12, 30, 9), filtered[2].first)
+        assertEquals(1.769, filtered[2].second, 0.0001)
+
+        val now = ts(2026, 12, 30, 13)
+        assertEquals("09:00", formatTimeOrDate(ts(2026, 12, 30, 9), now))
+        assertEquals("29.12.2026", formatTimeOrDate(ts(2026, 12, 29, 12), now))
+    }
 }

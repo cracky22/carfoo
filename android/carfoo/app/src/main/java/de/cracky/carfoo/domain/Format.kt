@@ -11,6 +11,13 @@ fun f(d: Double, n: Int = 2): String = String.format(Locale.GERMANY, "%.${n}f", 
 
 fun dt(l: Long): String = SimpleDateFormat("dd.MM.yyyy", Locale.GERMANY).format(Date(l))
 
+fun formatTimeOrDate(t: Long, now: Long = System.currentTimeMillis()): String =
+    if (dayStart(t) == dayStart(now)) {
+        SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(t))
+    } else {
+        dt(t)
+    }
+
 fun dayStart(t: Long): Long = Calendar.getInstance().apply {
     timeInMillis = t
     set(Calendar.HOUR_OF_DAY, 0)
