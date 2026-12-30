@@ -511,54 +511,6 @@ private fun StationCard(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (preferredKey != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = cs.primaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                car.fuel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onPrimaryContainer,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                car.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onPrimaryContainer.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            formatFuelPrice(station.priceFor(preferredKey)),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.onPrimaryContainer
-                        )
-                    }
-                }
-            } else if (car != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = cs.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        "${car.fuel} nicht über Tankerkönig verfügbar",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
-                }
-            }
-
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -602,6 +554,46 @@ private fun StationCard(
                         if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                         if (isFavorite) "Aus Favoriten entfernen" else "Als Favorit speichern",
                         tint = if (isFavorite) OR else cs.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (preferredKey != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            car.fuel,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = cs.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            formatFuelPrice(station.priceFor(preferredKey)),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onPrimaryContainer
+                        )
+                    }
+                }
+            } else if (car != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "${car.fuel} nicht über Tankerkönig verfügbar",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
                     )
                 }
             }
