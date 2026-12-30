@@ -1,0 +1,89 @@
+package de.cracky.carfoo
+
+data class FuelProvider(
+    val id: String,
+    val label: String,
+    val keyHint: String,
+    val supportsList: Boolean = true
+)
+
+val FUEL_PROVIDERS = listOf(
+    FuelProvider(
+        id = "tankerkoenig",
+        label = "Tankerkönig (DE)",
+        keyHint = "API-Key von tankerkoenig.de"
+    )
+)
+
+data class FuelStation(
+    val id: String,
+    val name: String,
+    val brand: String,
+    val street: String,
+    val houseNumber: String,
+    val postCode: String,
+    val place: String,
+    val lat: Double,
+    val lng: Double,
+    val distKm: Double? = null,
+    val isOpen: Boolean = false,
+    val e5: Double? = null,
+    val e10: Double? = null,
+    val diesel: Double? = null,
+    val wholeDay: Boolean? = null,
+    val openingTimes: List<String> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun displayName(): String = brand.takeIf { it.isNotBlank() } ?: name.ifBlank { "Tankstelle" }
+
+    fun address(): String {
+        val line1 = listOf(street, houseNumber).filter { it.isNotBlank() }.joinToString(" ")
+        val line2 = listOf(postCode, place).filter { it.isNotBlank() }.joinToString(" ")
+        return listOf(line1, line2).filter { it.isNotBlank() }.joinToString(", ")
+    }
+
+    fun priceFor(key: String): Double? = when (key) {
+        "e5" -> e5
+        "e10" -> e10
+        "diesel" -> diesel
+        else -> null
+    }
+}
+
+data class PriceSnapshot(
+    val ts: Long,
+    val e5: Double?,
+    val e10: Double?,
+    val diesel: Double?,
+    val isOpen: Boolean
+) {
+    fun priceFor(key: String): Double? = when (key) {
+        "e5" -> e5
+        "e10" -> e10
+        "diesel" -> diesel
+        else -> null
+    }
+}
+
+fun carFuelKey(car: Car): String? = when (car.fuel) {
+    "Super E5" -> "e5"
+    "Super E10" -> "e10"
+    "Diesel" -> "diesel"
+    else -> null
+}
+
+fun fuelKeyLabel(key: String): String = when (key) {
+    "e5" -> "Super E5"
+    "e10" -> "Super E10"
+    "diesel" -> "Diesel"
+    else -> key
+}
+
+fun fuelKeyShort(key: String): String = when (key) {
+    "e5" -> "E5"
+    "e10" -> "E10"
+    "diesel" -> "Diesel"
+    else -> key
+}
+
+fun formatFuelPrice(price: Double?): String = if (price == null || !price.isFinite() || price <= 0.0) "–" else "${f(price, 3)} €"
