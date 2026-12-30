@@ -126,17 +126,31 @@ fun StationsScreen(st: Store, car: Car?) {
     var searchQuery by remember { mutableStateOf("") }
 
     var nearby by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
+    var nearbyUpdatedAt by remember { mutableStateOf(0L) }
+    var favUpdatedAt by remember { mutableStateOf(0L) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf("") }
     var permissionDenied by remember { mutableStateOf(false) }
     var selectedStation by remember { mutableStateOf<FuelStation?>(null) }
 
-    fun loadNearby(lat: Double, lng: Double, rad: Int) {
+    fun cacheWaitText(updatedAt: Long): String {
+        val sec = st.fuelCacheRemainingSec(updatedAt)
+        val m = sec / 60
+        val s = sec % 60
+        return if (m > 0) "${m}m ${s}s" else "${s}s"
+    }
+
+    fun loadNearby(lat: Double, lng: Double, rad: Int, bypassCache: Boolean = false, notifyCache: Boolean = false) {
         loading = true
         errorMsg = ""
         scope.launch {
             try {
-                nearby = st.fetchNearbyStations(lat, lng, rad)
+                val res = st.fetchNearbyStations(lat, lng, rad, bypassCache = bypassCache)
+                nearby = res.data
+                nearbyUpdatedAt = res.updatedAt
+                if (res.fromCache && notifyCache) {
+                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
+                }
             } catch (e: Exception) {
                 errorMsg = e.message ?: "Fehler beim Laden"
             } finally {
@@ -145,13 +159,17 @@ fun StationsScreen(st: Store, car: Car?) {
         }
     }
 
-    fun loadFavorites() {
+    fun loadFavorites(notifyCache: Boolean = false) {
         if (st.favoriteStations.isEmpty()) return
         loading = true
         errorMsg = ""
         scope.launch {
             try {
-                st.refreshFavoritesPrices()
+                val res = st.refreshFavoritesPrices()
+                favUpdatedAt = res.updatedAt
+                if (res.fromCache && notifyCache) {
+                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
+                }
             } catch (e: Exception) {
                 errorMsg = e.message ?: "Fehler beim Aktualisieren"
             } finally {
@@ -253,10 +271,10 @@ fun StationsScreen(st: Store, car: Car?) {
                     IconButton({
                         view.hap()
                         if (showFavorites) {
-                            loadFavorites()
+                            loadFavorites(notifyCache = true)
                         } else {
                             val c = coords
-                            if (c != null) loadNearby(c.first, c.second, radiusKm)
+                            if (c != null) loadNearby(c.first, c.second, radiusKm, bypassCache = false, notifyCache = true)
                             else if (hasLocationPermission(ctx)) useCurrentGps()
                             else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
@@ -291,7 +309,7 @@ fun StationsScreen(st: Store, car: Car?) {
                                         placeLabel = searchQuery.trim()
                                         coords = res
                                         searchExpanded = false
-                                        loadNearby(res.first, res.second, radiusKm)
+                                        loadNearby(res.first, res.second, radiusKm, bypassCache = true)
                                     } else {
                                         loading = false
                                         errorMsg = "Ort nicht gefunden"
@@ -352,6 +370,14 @@ fun StationsScreen(st: Store, car: Car?) {
                             }
                         }
                     }
+                }
+                val activeUpdatedAt = if (showFavorites) favUpdatedAt else nearbyUpdatedAt
+                if (activeUpdatedAt > 0L) {
+                    Text(
+                        "Stand: ${formatDateTimeShort(activeUpdatedAt)} · Cache 5 Min.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -631,10 +657,11 @@ private fun StationDetailSheet(
 
     LaunchedEffect(station.id) {
         refreshing = true
-        runCatching { current = st.fetchStationDetail(station) }
+        runCatching { current = st.fetchStationDetail(station).data }
         refreshing = false
     }
 
+    val ctx = LocalContext.current
     val isFav = st.isFavorite(current.id)
     val history = st.historyFor(current.id)
     val points = history.mapNotNull { snap -> snap.priceFor(chartFuelKey)?.let { snap.ts to it } }
@@ -649,7 +676,7 @@ private fun StationDetailSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (preferredKey != null && car != null) {
+            if (preferredKey != null) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = cs.primaryContainer,
@@ -754,7 +781,17 @@ private fun StationDetailSheet(
                         view.hap()
                         scope.launch {
                             refreshing = true
-                            runCatching { current = st.fetchStationDetail(current) }
+                            runCatching {
+                                val res = st.fetchStationDetail(current)
+                                current = res.data
+                                if (res.fromCache) {
+                                    val sec = st.fuelCacheRemainingSec(res.updatedAt)
+                                    val m = sec / 60
+                                    val s = sec % 60
+                                    val wait = if (m > 0) "${m}m ${s}s" else "${s}s"
+                                    Toast.makeText(ctx, "Cache aktiv – nächster Abruf in $wait", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                             refreshing = false
                         }
                     },
