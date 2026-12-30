@@ -1,5 +1,12 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
+    <release version="1.2.7" code="15">
+        <change>ADD: price change filtering and date/time formatting</change>
+        <change>CHANGED: edited Cache active toasts</change>
+        <change>ADD: track preferences version in Store to update kv-pairs on change in DebugSheet</change>
+        <change>ADD: implement fuel API setup dialog with registration and key input</change>
+        <change>ADD: openchargemap (OCM) for EV</change>
+    </release>
     <release version="1.2.6" code="14">
         <change>ADD: nearby gas-station finder and a price tracking activity with data from tankerkoenig api</change>
     </release>
