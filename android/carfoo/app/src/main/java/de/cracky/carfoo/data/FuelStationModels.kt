@@ -12,6 +12,7 @@ data class FuelProvider(
     val id: String,
     val label: String,
     val keyHint: String,
+    val registerUrl: String,
     val supportsList: Boolean = true
 )
 
@@ -19,7 +20,8 @@ val FUEL_PROVIDERS = listOf(
     FuelProvider(
         id = "tankerkoenig",
         label = "Tankerkönig (DE)",
-        keyHint = "API-Key von tankerkoenig.de"
+        keyHint = "API-Key von tankerkoenig.de",
+        registerUrl = "https://onboarding.tankerkoenig.de"
     )
 )
 
