@@ -1027,7 +1027,7 @@ private fun LocalStorageDebugSection(st: Store) {
     var importText by remember { mutableStateOf("") }
     var replaceOnImport by remember { mutableStateOf(false) }
 
-    val allItems = remember(refreshTick, st.calVersion) { readAllPrefItems(ctx) }
+    val allItems = remember(refreshTick, st.calVersion, st.prefsVersion) { readAllPrefItems(ctx) }
     val filteredItems = remember(allItems, selectedStore, search) {
         val q = search.trim().lowercase(Locale.ROOT)
         allItems.filter { item ->
