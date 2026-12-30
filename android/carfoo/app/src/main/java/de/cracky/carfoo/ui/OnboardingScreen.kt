@@ -192,7 +192,7 @@ fun OnboardingScreen(st: Store, onFinished: () -> Unit) {
                         )
                     }
                 }
-                Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.width(95.dp), contentAlignment = Alignment.CenterEnd) {
                     if (step < STEP_EXTRAS) {
                         TextButton({ view.hap(); finish() }) {
                             Text("Überspringen", maxLines = 1)
@@ -243,7 +243,7 @@ fun OnboardingScreen(st: Store, onFinished: () -> Unit) {
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "Verbrauch, Laden, Kosten und Reichweite einfach im Blick – lokal auf dem Gerät oder mit eigenem Sync.",
+                                text = "Verbrauch, Kosten und Reichweite im Blick - lokal auf dem Gerät oder mit Cloud.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -276,7 +276,7 @@ fun OnboardingScreen(st: Store, onFinished: () -> Unit) {
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "Kannst du später jederzeit ändern oder ergänzen.",
+                                        "Du kannst jede Einstellung später noch ändern.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -375,7 +375,7 @@ fun OnboardingScreen(st: Store, onFinished: () -> Unit) {
                                         Column(Modifier.weight(1f)) {
                                             Text("Backend-Sync", style = MaterialTheme.typography.titleMedium)
                                             Text(
-                                                "Daten sichern & geräteübergreifend nutzen",
+                                                "Daten mit Cloud Synchronisieren",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -570,7 +570,7 @@ fun OnboardingScreen(st: Store, onFinished: () -> Unit) {
                             st.pref()
                             step = STEP_EXTRAS
                         }) {
-                            Text("Bereits Daten? Sync einrichten")
+                            Text("Bereits Nutzer? Sync einrichten")
                         }
                     }
 
