@@ -134,7 +134,7 @@ fun computeCalibrationFactor(
     val avg = if (useSmartAvg) weightedAvgCons(sg) else simpleAvgCons(sg)
     if (avg == null || avg <= 0.0) return null
     val metrics = computeRangeMetrics(car, es, fu, avg) ?: return null
-    val impliedMaxRange = reportedRemainingKm + metrics.drivenSinceFullKm - metrics.extraPartialKm
+    val impliedMaxRange = (reportedRemainingKm + metrics.drivenSinceFullKm - metrics.extraPartialKm) / metrics.anchorSocFraction
     if (impliedMaxRange <= 0.0) return null
     return (impliedMaxRange / metrics.baseFullRangeKm).coerceIn(CAL_FACTOR_RANGE)
 }

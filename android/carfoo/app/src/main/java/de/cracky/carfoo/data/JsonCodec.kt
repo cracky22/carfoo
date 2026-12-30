@@ -65,6 +65,10 @@ fun Entry.js(): JSONObject = JSONObject()
     .put("cat", cat)
     .put("note", note)
     .put("full", full)
+    .apply {
+        socStart?.let { put("socStart", it) }
+        socEnd?.let { put("socEnd", it) }
+    }
     .put("upd", upd)
     .put("del", del)
 
@@ -80,6 +84,8 @@ fun JSONObject.entry() = Entry(
     cat = optString("cat"),
     note = optString("note"),
     full = optBoolean("full", true),
+    socStart = if (has("socStart") && !isNull("socStart")) optInt("socStart").coerceIn(0, 100) else null,
+    socEnd = if (has("socEnd") && !isNull("socEnd")) optInt("socEnd").coerceIn(0, 100) else null,
     upd = optLong("upd"),
     del = optBoolean("del")
 )

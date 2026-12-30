@@ -53,6 +53,8 @@ data class Entry(
     val cat: String = "",
     val note: String = "",
     val full: Boolean = true,
+    val socStart: Int? = null,
+    val socEnd: Int? = null,
     val upd: Long = System.currentTimeMillis(),
     val del: Boolean = false
 )

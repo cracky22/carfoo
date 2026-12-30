@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
@@ -62,6 +64,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
+import kotlin.math.roundToInt
 
 private val ENTRY_TYPE_IDS = listOf("fuel", "reading", "expense")
 
@@ -99,7 +102,9 @@ private fun persistEntry(
     expenseTotal: Double?,
     cat: String,
     note: String,
-    full: Boolean
+    full: Boolean,
+    socStart: Int? = null,
+    socEnd: Int? = null
 ) {
     val base = edit ?: Entry(carId = car.id, type = "fuel", km = 0)
     val saved = base.copy(
@@ -115,7 +120,9 @@ private fun persistEntry(
         fuel = if (typeIndex == 0) selectedFuel else "",
         cat = if (typeIndex == 2) cat else "",
         note = if (typeIndex == 2) note else "",
-        full = if (typeIndex == 0) full else true
+        full = if (typeIndex == 0) full else true,
+        socStart = if (typeIndex == 0) socStart else null,
+        socEnd = if (typeIndex == 0) socEnd else null
     )
     st.upsert(saved)
     var nextCar = if (km > car.km) car.copy(km = km) else car
@@ -147,6 +154,16 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
     var cat by remember { mutableStateOf(edit?.cat?.takeIf { it.isNotBlank() } ?: expenseCats[0]) }
     var note by remember { mutableStateOf(edit?.note ?: "") }
     var full by remember { mutableStateOf(edit?.full ?: true) }
+    var useSoc by remember { mutableStateOf(ev && edit?.socStart != null && edit.socEnd != null) }
+    var socRange by remember {
+        mutableStateOf(
+            if (edit?.socStart != null && edit.socEnd != null) {
+                edit.socStart.toFloat()..edit.socEnd.toFloat()
+            } else {
+                20f..80f
+            }
+        )
+    }
     val fuelOptions = remember(car.fuel, car.canUseE10, edit?.fuel) {
         buildList {
             addAll(allowedFuelsForCar(car))
@@ -167,6 +184,17 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
     val k = km.toIntOrNull()
     val t = num(tot)
     val fuel = resolveFuelInput(num(lit), t, num(ppl))
+    val estimatedSoc = remember(ev, k, fuel?.first, full, st.entries, edit?.id, car.tank) {
+        if (!ev) null
+        else estimateSocRange(
+            car = car,
+            allEntries = st.entries,
+            entryKm = k ?: curKm(car, st.entries),
+            chargedKwh = fuel?.first ?: 0.0,
+            full = full,
+            excludeEntryId = edit?.id
+        )
+    }
     val ok = k != null && when (type) {
         0 -> fuel != null && fuel.first > 0
         1 -> true
@@ -230,11 +258,90 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                         Field(lit, if (ev) "Geladen (kWh)" else "Getankt (Liter)") { lit = it }
                         Field(tot, "Gesamtpreis (€)") { tot = it }
                         Field(ppl, "${priceLabel(car)} (€)", last = true) { ppl = it }
+                        if (ev) {
+                            val startPct = socRange.start.roundToInt().coerceIn(0, 100)
+                            val endPct = socRange.endInclusive.roundToInt().coerceIn(startPct, 100)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        view.hap()
+                                        val next = !useSoc
+                                        if (next && estimatedSoc != null && edit?.socStart == null) {
+                                            socRange = estimatedSoc.start.toFloat()..estimatedSoc.end.toFloat()
+                                            full = estimatedSoc.end >= 100
+                                        }
+                                        useSoc = next
+                                    }
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Ladestand angeben (%)", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        when {
+                                            useSoc -> "$startPct % → $endPct % (+${endPct - startPct} %" +
+                                                (if (car.tank > 0) " · ~${f((endPct - startPct) / 100.0 * car.tank)} kWh" else "") + ")"
+                                            estimatedSoc != null -> "Wird ungefähr ermittelt: ca. ${estimatedSoc.start} % → ${estimatedSoc.end} %"
+                                            else -> "Wird ungefähr ermittelt (Akkugröße fehlt)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(useSoc, { next ->
+                                    view.hap()
+                                    if (next && estimatedSoc != null && edit?.socStart == null) {
+                                        socRange = estimatedSoc.start.toFloat()..estimatedSoc.end.toFloat()
+                                        full = estimatedSoc.end >= 100
+                                    }
+                                    useSoc = next
+                                })
+                            }
+                            if (useSoc) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Start: $startPct %", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "+${endPct - startPct} %",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text("Ziel: $endPct %", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    RangeSlider(
+                                        value = socRange,
+                                        onValueChange = { r ->
+                                            val s = r.start.roundToInt().coerceIn(0, 100).toFloat()
+                                            val e = r.endInclusive.roundToInt().coerceIn(s.toInt(), 100).toFloat()
+                                            if (s != socRange.start || e != socRange.endInclusive) {
+                                                socRange = s..e
+                                                full = e.roundToInt() >= 100
+                                            }
+                                        },
+                                        valueRange = 0f..100f
+                                    )
+                                }
+                            }
+                        }
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable { view.hap(); full = !full }
+                                .clickable {
+                                    view.hap()
+                                    val next = !full
+                                    full = next
+                                    if (ev && useSoc && next) {
+                                        socRange = socRange.start.coerceAtMost(100f)..100f
+                                    }
+                                }
                                 .heightIn(min = 56.dp)
                                 .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -252,7 +359,13 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(full, { view.hap(); full = it })
+                            Switch(full, { next ->
+                                view.hap()
+                                full = next
+                                if (ev && useSoc && next) {
+                                    socRange = socRange.start.coerceAtMost(100f)..100f
+                                }
+                            })
                         }
                         Text(
                             fuel?.takeIf { it.first > 0 }?.let {
@@ -274,7 +387,9 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                 }
             }
             Button({
-                persistEntry(ctx, st, car, scope, edit, type, date, k!!, fuel, selectedFuel, t, cat, note, full)
+                val sPct = if (ev && useSoc) socRange.start.roundToInt().coerceIn(0, 100) else null
+                val ePct = if (ev && useSoc && sPct != null) socRange.endInclusive.roundToInt().coerceIn(sPct, 100) else null
+                persistEntry(ctx, st, car, scope, edit, type, date, k!!, fuel, selectedFuel, t, cat, note, full, sPct, ePct)
                 view.hap(1)
                 close()
             }, Modifier.fillMaxWidth().height(56.dp), enabled = ok) { Text("Speichern") }
