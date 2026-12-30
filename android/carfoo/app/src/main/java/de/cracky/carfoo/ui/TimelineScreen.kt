@@ -123,6 +123,7 @@ fun Timeline(
                     car = car,
                     entry = e,
                     cons = cm[e.id],
+                    socRange = resolveEntrySocRange(car, e, allEntries),
                     modifier = Modifier.animateItem(),
                     onClick = { onEdit(e) }
                 )
@@ -169,6 +170,7 @@ private fun TimelineEntryRow(
     car: Car,
     entry: Entry,
     cons: Double?,
+    socRange: SocRange? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -199,7 +201,10 @@ private fun TimelineEntryRow(
                             style = sub,
                             color = subCol
                         )
-                        Text("${f(entry.liters)} ${energyUnit(car)} · ${f(entry.total / entry.liters, 3)} ${priceUnit(car)}", style = sub, color = subCol)
+                        val socText = socRange?.let { r ->
+                            " · " + (if (r.estimated) "~" else "") + "${r.start}–${r.end} %"
+                        } ?: ""
+                        Text("${f(entry.liters)} ${energyUnit(car)} · ${f(entry.total / entry.liters, 3)} ${priceUnit(car)}$socText", style = sub, color = subCol)
                     }
                     "expense" -> Text(kmT + if (entry.note.isNotBlank()) " · ${entry.note}" else "", style = sub, color = subCol)
                     else -> Text(kmT, style = sub, color = subCol)
