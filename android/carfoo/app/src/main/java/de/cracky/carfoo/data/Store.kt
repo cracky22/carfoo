@@ -54,6 +54,8 @@ class Store(ctx: Context) {
     var fuelApiProvider by mutableStateOf(sp.getString("fuel_api_provider", "tankerkoenig")!!)
     var fuelApiKey by mutableStateOf(sp.getString("fuel_api_key", "")!!)
     var fuelSearchRadius by mutableIntStateOf(sp.getInt("fuel_api_rad", 10))
+    var fuelCacheIntervalMin by mutableIntStateOf(sp.getInt("fuel_cache_min", 5).coerceAtLeast(1))
+    var fuelHistoryMaxMb by mutableIntStateOf(sp.getInt("fuel_history_max_mb", 5).coerceAtLeast(1))
     var status by mutableStateOf("")
     var syncing by mutableStateOf(false)
     var lastSyncAt by mutableLongStateOf(0L)
@@ -102,6 +104,8 @@ class Store(ctx: Context) {
             .putString("fuel_api_provider", fuelApiProvider)
             .putString("fuel_api_key", fuelApiKey)
             .putInt("fuel_api_rad", fuelSearchRadius)
+            .putInt("fuel_cache_min", fuelCacheIntervalMin.coerceAtLeast(1))
+            .putInt("fuel_history_max_mb", fuelHistoryMaxMb.coerceAtLeast(1))
             .putBoolean("dbg_smart", debugSmartAnalysis)
             .putString("dbg_daily_km", debugDailyKmOverride)
             .apply()
@@ -208,6 +212,8 @@ class Store(ctx: Context) {
         fuelApiProvider = sp.getString("fuel_api_provider", "tankerkoenig") ?: "tankerkoenig"
         fuelApiKey = sp.getString("fuel_api_key", "") ?: ""
         fuelSearchRadius = sp.getInt("fuel_api_rad", 10)
+        fuelCacheIntervalMin = sp.getInt("fuel_cache_min", 5).coerceAtLeast(1)
+        fuelHistoryMaxMb = sp.getInt("fuel_history_max_mb", 5).coerceAtLeast(1)
         debugSmartAnalysis = sp.getBoolean("dbg_smart", false)
         debugDailyKmOverride = sp.getString("dbg_daily_km", "") ?: ""
         calVersion++
@@ -305,7 +311,7 @@ class Store(ctx: Context) {
         val current = stationHistory[stationId].orEmpty()
         val last = current.lastOrNull()
         val changed = last == null || last.e5 != snap.e5 || last.e10 != snap.e10 || last.diesel != snap.diesel || last.isOpen != snap.isOpen
-        val enoughTime = last == null || (snap.ts - last.ts) >= 5 * 60 * 1000L
+        val enoughTime = last == null || (snap.ts - last.ts) >= fuelCacheMs()
         if (!changed && !enoughTime) return
         val next = (current + snap).takeLast(200)
         stationHistory[stationId] = next
@@ -329,8 +335,84 @@ class Store(ctx: Context) {
     private fun nearbyKey(lat: Double, lng: Double, radiusKm: Int): String =
         "${String.format(java.util.Locale.US, "%.2f", lat)},${String.format(java.util.Locale.US, "%.2f", lng)},$radiusKm"
 
+    fun fuelCacheMs(): Long = fuelCacheIntervalMin.coerceAtLeast(1) * 60_000L
+
+    fun setFuelCacheInterval(minutes: Int) {
+        fuelCacheIntervalMin = minutes.coerceAtLeast(1)
+        pref()
+    }
+
+    fun setFuelHistoryLimitMb(mb: Int) {
+        fuelHistoryMaxMb = mb.coerceAtLeast(1)
+        pref()
+        saveStationsData()
+    }
+
+    private fun buildHistoryJson(): JSONObject {
+        val hist = JSONObject()
+        stationHistory.forEach { (id, snaps) ->
+            val arr = JSONArray()
+            snaps.forEach { p ->
+                arr.put(
+                    JSONObject()
+                        .put("ts", p.ts)
+                        .put("isOpen", p.isOpen)
+                        .apply {
+                            p.e5?.let { put("e5", it) }
+                            p.e10?.let { put("e10", it) }
+                            p.diesel?.let { put("diesel", it) }
+                        }
+                )
+            }
+            hist.put(id, arr)
+        }
+        return hist
+    }
+
+    private fun trimHistoryToLimit(): JSONObject {
+        val maxBytes = fuelHistoryMaxMb.coerceAtLeast(1).toLong() * 1024L * 1024L
+        var hist = buildHistoryJson()
+        var size = hist.toString().toByteArray(Charsets.UTF_8).size.toLong()
+        while (size > maxBytes && stationHistory.isNotEmpty()) {
+            val oldestEntry = stationHistory.entries
+                .filter { it.value.isNotEmpty() }
+                .minByOrNull { it.value.first().ts } ?: break
+            val list = oldestEntry.value
+            val dropCount = (list.size / 10).coerceAtLeast(1)
+            val remaining = list.drop(dropCount)
+            if (remaining.isEmpty()) stationHistory.remove(oldestEntry.key)
+            else stationHistory[oldestEntry.key] = remaining
+            hist = buildHistoryJson()
+            size = hist.toString().toByteArray(Charsets.UTF_8).size.toLong()
+        }
+        return hist
+    }
+
+    fun fuelHistoryStats(): Pair<Int, Long> {
+        val count = stationHistory.values.sumOf { it.size }
+        val bytes = buildHistoryJson().toString().toByteArray(Charsets.UTF_8).size.toLong()
+        return count to bytes
+    }
+
+    fun exportFuelHistoryJson(): String {
+        val favs = JSONArray()
+        favoriteStations.forEach { favs.put(encodeStation(it)) }
+        return JSONObject()
+            .put("exportedAt", System.currentTimeMillis())
+            .put("favorites", favs)
+            .put("history", buildHistoryJson())
+            .toString(2)
+    }
+
+    fun clearFuelHistory(): Int {
+        val removed = stationHistory.values.sumOf { it.size }
+        stationHistory.clear()
+        saveStationsData()
+        return removed
+    }
+
     fun fuelCacheRemainingSec(updatedAt: Long): Int {
-        val left = FUEL_CACHE_MS - (System.currentTimeMillis() - updatedAt)
+        val left = fuelCacheMs() - (System.currentTimeMillis() - updatedAt)
         return if (left > 0L) ((left + 999L) / 1000L).toInt() else 0
     }
 
@@ -342,7 +424,7 @@ class Store(ctx: Context) {
     ): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
         val key = nearbyKey(lat, lng, radiusKm)
         val now = System.currentTimeMillis()
-        if (!bypassCache && nearbyCacheList.isNotEmpty() && nearbyCacheKey == key && (now - nearbyCacheAt) < FUEL_CACHE_MS) {
+        if (!bypassCache && nearbyCacheList.isNotEmpty() && nearbyCacheKey == key && (now - nearbyCacheAt) < fuelCacheMs()) {
             return@withContext FuelFetchResult(nearbyCacheList, true, nearbyCacheAt)
         }
         val list = fuelClient.fetchNearby(lat, lng, radiusKm, sortByDist = true)
@@ -361,7 +443,7 @@ class Store(ctx: Context) {
         val ids = favoriteStations.map { it.id }
         if (ids.isEmpty()) return@withContext FuelFetchResult(emptyList(), true, favoritesLastFetchAt)
         val now = System.currentTimeMillis()
-        if (favoritesLastFetchAt > 0L && (now - favoritesLastFetchAt) < FUEL_CACHE_MS) {
+        if (favoritesLastFetchAt > 0L && (now - favoritesLastFetchAt) < fuelCacheMs()) {
             return@withContext FuelFetchResult(favoriteStations.toList(), true, favoritesLastFetchAt)
         }
         val snaps = fuelClient.fetchPrices(ids)
@@ -389,7 +471,7 @@ class Store(ctx: Context) {
         val now = System.currentTimeMillis()
         val cachedAt = detailCacheAt[station.id] ?: 0L
         val cached = detailCache[station.id]
-        if (cached != null && (now - cachedAt) < FUEL_CACHE_MS) {
+        if (cached != null && (now - cachedAt) < fuelCacheMs()) {
             return@withContext FuelFetchResult(cached, true, cachedAt)
         }
         val detailed = fuelClient.fetchDetail(station.id, station)
@@ -491,23 +573,7 @@ class Store(ctx: Context) {
             favoriteStations.forEach { favs.put(encodeStation(it)) }
             val cachedNearby = JSONArray()
             nearbyCacheList.forEach { cachedNearby.put(encodeStation(it)) }
-            val hist = JSONObject()
-            stationHistory.forEach { (id, snaps) ->
-                val arr = JSONArray()
-                snaps.forEach { p ->
-                    arr.put(
-                        JSONObject()
-                            .put("ts", p.ts)
-                            .put("isOpen", p.isOpen)
-                            .apply {
-                                p.e5?.let { put("e5", it) }
-                                p.e10?.let { put("e10", it) }
-                                p.diesel?.let { put("diesel", it) }
-                            }
-                    )
-                }
-                hist.put(id, arr)
-            }
+            val hist = trimHistoryToLimit()
             stationsFile.writeText(
                 JSONObject()
                     .put("favorites", favs)
