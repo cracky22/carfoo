@@ -150,6 +150,14 @@ class Store(ctx: Context) {
         prefsVersion++
     }
 
+    fun needsOnboarding(): Boolean =
+        !sp.getBoolean("onboarding_done", false) && cars.none { !it.del }
+
+    fun completeOnboarding() {
+        sp.edit().putBoolean("onboarding_done", true).apply()
+        prefsVersion++
+    }
+
     fun setCalibration(carId: String, entryId: String, factor: Double, reportedKm: Double) {
         val clamped = factor.coerceIn(CAL_FACTOR_RANGE)
         sp.edit()
