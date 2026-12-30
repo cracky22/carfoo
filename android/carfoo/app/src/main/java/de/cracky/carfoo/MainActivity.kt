@@ -188,6 +188,7 @@ fun App(st: Store, splashActive: Boolean = false) {
     val cars = st.cars.filter { !it.del }
     val car = cars.find { it.id == st.sel } ?: cars.firstOrNull()
     val fuelApiActive = st.canUseFuelApi()
+    var showOnboarding by remember { mutableStateOf(st.needsOnboarding()) }
     var tab by remember { mutableStateOf(if (st.cars.none { !it.del }) AppTab.CARS else AppTab.TIMELINE) }
     LaunchedEffect(car?.id, car?.fuel) {
         if (car != null) st.syncProviderForCar(car)
@@ -226,6 +227,14 @@ fun App(st: Store, splashActive: Boolean = false) {
         } else if (currentCode > lastCode) {
             st.setLastVersionCode(currentCode)
         }
+    }
+
+    if (showOnboarding) {
+        OnboardingScreen(st) {
+            showOnboarding = false
+            tab = if (st.cars.any { !it.del }) AppTab.TIMELINE else AppTab.CARS
+        }
+        return
     }
 
     Scaffold(
@@ -347,7 +356,7 @@ fun App(st: Store, splashActive: Boolean = false) {
     if (showDebug) {
         DebugSheet(st, car, scope) { showDebug = false }
     }
-    if (!splashActive && changelogReleases.isNotEmpty()) {
+    if (!splashActive && !showOnboarding && changelogReleases.isNotEmpty()) {
         ChangelogDialog(changelogReleases) {
             if (pendingVersionCode >= 0) st.setLastVersionCode(pendingVersionCode)
             changelogReleases = emptyList()
