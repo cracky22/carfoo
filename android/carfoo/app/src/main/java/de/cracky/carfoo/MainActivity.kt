@@ -429,7 +429,7 @@ fun TopBar(st: Store, cars: List<Car>, car: Car?, onReminders: () -> Unit, onDeb
                 }) {
                     cars.forEach { c ->
                         DropdownMenuItem({ Text(c.name) }, {
-                            tapCount = 0; st.sel = c.id; st.pref(); open = false
+                            view.hap(); tapCount = 0; st.sel = c.id; st.pref(); open = false
                         })
                     }
                 }
