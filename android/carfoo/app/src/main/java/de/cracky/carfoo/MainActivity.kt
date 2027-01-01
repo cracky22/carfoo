@@ -1,14 +1,12 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 package de.cracky.carfoo
 
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -18,7 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -311,36 +308,30 @@ fun App(st: Store, splashActive: Boolean = false) {
                     Toast.makeText(ctx, "Sync nicht eingerichtet (Einstellungen)", Toast.LENGTH_SHORT).show()
                 }
             }, Modifier.fillMaxSize()) {
-                SharedTransitionLayout {
-                    AnimatedContent(
-                        tab,
-                        transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
-                        label = "tab"
-                    ) { t ->
-                        val reviewMod = Modifier.sharedElement(
-                            rememberSharedContentState("year_review"),
-                            animatedVisibilityScope = this
+                Crossfade(
+                    targetState = tab,
+                    animationSpec = tween(180),
+                    label = "tab"
+                ) { t ->
+                    when (t) {
+                        AppTab.CARS -> CarsScreen(st) { reminderCar = it }
+                        AppTab.SETTINGS -> SettingsScreen(st, car) { y -> reviewYear = y }
+                        AppTab.STATIONS -> StationsScreen(
+                            st = st,
+                            car = car,
+                            refreshTrigger = stationsRefreshTrigger,
+                            onLoadingChange = { stationsLoading = it },
+                            onRefreshDone = { stationsPullRefreshing = false }
                         )
-                        when (t) {
-                            AppTab.CARS -> CarsScreen(st) { reminderCar = it }
-                            AppTab.SETTINGS -> SettingsScreen(st, car) { y -> reviewYear = y }
-                            AppTab.STATIONS -> StationsScreen(
-                                st = st,
-                                car = car,
-                                refreshTrigger = stationsRefreshTrigger,
-                                onLoadingChange = { stationsLoading = it },
-                                onRefreshDone = { stationsPullRefreshing = false }
-                            )
-                            AppTab.TIMELINE -> if (car == null) {
-                                Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
-                            } else {
-                                Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y }, reviewMod)
-                            }
-                            AppTab.STATS -> if (car == null) {
-                                Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
-                            } else {
-                                StatsScreen(st, car, reviewMod) { y -> reviewYear = y }
-                            }
+                        AppTab.TIMELINE -> if (car == null) {
+                            Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
+                        } else {
+                            Timeline(st, car, { view.hap(); edit = it }, { reminderCar = car }, { y -> reviewYear = y })
+                        }
+                        AppTab.STATS -> if (car == null) {
+                            Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
+                        } else {
+                            StatsScreen(st, car) { y -> reviewYear = y }
                         }
                     }
                 }
