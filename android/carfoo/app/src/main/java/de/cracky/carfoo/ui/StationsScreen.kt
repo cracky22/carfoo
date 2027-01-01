@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -111,7 +111,13 @@ private fun formatDateTimeShort(ts: Long): String =
     SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY).format(Date(ts))
 
 @Composable
-fun StationsScreen(st: Store, car: Car?) {
+fun StationsScreen(
+    st: Store,
+    car: Car?,
+    refreshTrigger: Int = 0,
+    onLoadingChange: (Boolean) -> Unit = {},
+    onRefreshDone: () -> Unit = {}
+) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -135,6 +141,16 @@ fun StationsScreen(st: Store, car: Car?) {
     var errorMsg by remember { mutableStateOf("") }
     var permissionDenied by remember { mutableStateOf(false) }
     var selectedStation by remember { mutableStateOf<FuelStation?>(null) }
+
+    LaunchedEffect(loading) {
+        onLoadingChange(loading)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onLoadingChange(false)
+            onRefreshDone()
+        }
+    }
 
     fun cacheWaitText(updatedAt: Long): String {
         val sec = st.fuelCacheRemainingSec(updatedAt)
@@ -203,6 +219,41 @@ fun StationsScreen(st: Store, car: Car?) {
             useCurrentGps()
         } else {
             searchExpanded = true
+        }
+    }
+
+    fun triggerRefresh(notifyCache: Boolean = true) {
+        if (showFavorites) {
+            if (st.favoriteStationsFor(activeProvider).isEmpty()) {
+                onRefreshDone()
+            } else {
+                loadFavorites(notifyCache = notifyCache)
+            }
+        } else {
+            val c = coords
+            if (c != null) {
+                loadNearby(c.first, c.second, radiusKm, bypassCache = false, notifyCache = notifyCache)
+            } else if (hasLocationPermission(ctx)) {
+                val loc = readLastKnownLocation(ctx)
+                if (loc != null) {
+                    placeLabel = ""
+                    coords = loc.latitude to loc.longitude
+                    loadNearby(loc.latitude, loc.longitude, radiusKm, bypassCache = false, notifyCache = notifyCache)
+                } else {
+                    errorMsg = "Kein GPS-Standort gefunden. Ort oder PLZ eingeben."
+                    searchExpanded = true
+                    onRefreshDone()
+                }
+            } else {
+                permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                onRefreshDone()
+            }
+        }
+    }
+
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger > 0) {
+            triggerRefresh(notifyCache = true)
         }
     }
 
@@ -286,14 +337,7 @@ fun StationsScreen(st: Store, car: Car?) {
                     }
                     IconButton({
                         view.hap()
-                        if (showFavorites) {
-                            loadFavorites(notifyCache = true)
-                        } else {
-                            val c = coords
-                            if (c != null) loadNearby(c.first, c.second, radiusKm, bypassCache = false, notifyCache = true)
-                            else if (hasLocationPermission(ctx)) useCurrentGps()
-                            else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        }
+                        triggerRefresh(notifyCache = true)
                     }) {
                         Icon(Icons.Default.Refresh, "Aktualisieren")
                     }
@@ -394,14 +438,6 @@ fun StationsScreen(st: Store, car: Car?) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-        }
-
-        if (loading) {
-            item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
-                    CircularProgressIndicator()
                 }
             }
         }
