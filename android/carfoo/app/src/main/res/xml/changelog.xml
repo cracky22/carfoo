@@ -1,5 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <changelog>
+    <release version="1.2.9" code="17">
+        <change>CHANGED: use pull-to-refresh on StationsScreen for API fetch</change>
+        <change>CHANGED: refactor cache - use cache by provider</change>
+        <change>ADD: hf click on changelog-ok button</change>
+        <change>ADD: enable clickable sections for backend and fuel API settings</change>
+    </release>
     <release version="1.2.8" code="16">
         <change>ADD: onboarding / first run wizard screen</change>
     </release>
