@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.xmlpull.v1.XmlPullParser
@@ -118,6 +119,7 @@ fun ChangelogDialog(
     title: String = "Was ist neu?",
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
@@ -162,7 +164,7 @@ fun ChangelogDialog(
             }
         },
         confirmButton = {
-            TextButton(onDismiss, Modifier.padding(end = 4.dp)) {
+            TextButton({ view.hap(1); onDismiss() }, Modifier.padding(end = 4.dp)) {
                 Text("OK")
             }
         }
