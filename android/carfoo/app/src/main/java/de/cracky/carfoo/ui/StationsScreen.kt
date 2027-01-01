@@ -174,12 +174,16 @@ fun StationsScreen(
                 errorMsg = e.message ?: "Fehler beim Laden"
             } finally {
                 loading = false
+                onRefreshDone()
             }
         }
     }
 
     fun loadFavorites(notifyCache: Boolean = false) {
-        if (st.favoriteStationsFor(activeProvider).isEmpty()) return
+        if (st.favoriteStationsFor(activeProvider).isEmpty()) {
+            onRefreshDone()
+            return
+        }
         loading = true
         errorMsg = ""
         scope.launch {
@@ -193,6 +197,7 @@ fun StationsScreen(
                 errorMsg = e.message ?: "Fehler beim Aktualisieren"
             } finally {
                 loading = false
+                onRefreshDone()
             }
         }
     }
