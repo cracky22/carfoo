@@ -41,7 +41,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -334,12 +333,6 @@ fun StationsScreen(
                         IconButton({ view.hap(); searchExpanded = !searchExpanded }) {
                             Icon(Icons.Default.Search, "Ort suchen")
                         }
-                    }
-                    IconButton({
-                        view.hap()
-                        triggerRefresh(notifyCache = true)
-                    }) {
-                        Icon(Icons.Default.Refresh, "Aktualisieren")
                     }
                 }
 
