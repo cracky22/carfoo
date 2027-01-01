@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Visibility
@@ -69,6 +72,8 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
     var showFuelSetupDialog by remember { mutableStateOf(false) }
     var fuelKeyDraft by remember { mutableStateOf("") }
     var fuelDialogKeyVisible by remember { mutableStateOf(false) }
+    var backendExpanded by remember { mutableStateOf(false) }
+    var fuelApiExpanded by remember { mutableStateOf(false) }
     val selectedProvider = fuelProviderById(st.fuelApiProvider)
     val selectedApiKey = st.fuelApiKeyFor(selectedProvider.id)
     val view = LocalView.current
@@ -78,11 +83,48 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
         Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Backend nutzen (Sync)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(st.useBackend, { view.hap(); st.useBackend = it; st.pref() })
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(enabled = st.useBackend) {
+                    view.hap()
+                    backendExpanded = !backendExpanded
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Backend nutzen (Sync)", style = MaterialTheme.typography.titleMedium)
+                if (st.useBackend && !backendExpanded) {
+                    val summary = when {
+                        st.status.isNotEmpty() -> st.status
+                        st.user.isNotBlank() && st.token.isNotEmpty() -> "Angemeldet als ${st.user}"
+                        st.user.isNotBlank() -> st.user
+                        else -> "Zum Konfigurieren tippen"
+                    }
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (st.useBackend) {
+                Icon(
+                    if (backendExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (backendExpanded) "Einklappen" else "Ausklappen",
+                    Modifier.padding(end = 8.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(st.useBackend, {
+                view.hap()
+                st.useBackend = it
+                backendExpanded = it
+                st.pref()
+            })
         }
-        AnimatedVisibility(st.useBackend) {
+        AnimatedVisibility(st.useBackend && backendExpanded) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     st.url,
@@ -127,18 +169,36 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(enabled = st.useFuelApi) {
+                    view.hap()
+                    fuelApiExpanded = !fuelApiExpanded
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
                 Text("Tank- & Lade-API nutzen", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Tankstellen, Ladesäulen & Favoriten",
+                    if (st.useFuelApi && !fuelApiExpanded) "${selectedProvider.label} · ${st.fuelSearchRadius} km" else "Tankstellen, Ladesäulen & Favoriten",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (st.useFuelApi) {
+                Icon(
+                    if (fuelApiExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (fuelApiExpanded) "Einklappen" else "Ausklappen",
+                    Modifier.padding(end = 8.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Switch(st.useFuelApi, { enabled ->
                 view.hap()
                 st.useFuelApi = enabled
+                fuelApiExpanded = enabled
                 st.pref()
                 if (enabled && st.fuelApiKeyFor(selectedProvider.id).isBlank()) {
                     fuelKeyDraft = ""
@@ -146,7 +206,7 @@ fun SettingsScreen(st: Store, car: Car?, onOpenReview: (Int) -> Unit) {
                 }
             })
         }
-        AnimatedVisibility(st.useFuelApi) {
+        AnimatedVisibility(st.useFuelApi && fuelApiExpanded) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExposedDropdownMenuBox(
                     expanded = providerExpanded,
