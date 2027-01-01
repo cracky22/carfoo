@@ -83,7 +83,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -141,6 +143,8 @@ fun StationsScreen(
     var errorMsg by remember { mutableStateOf("") }
     var permissionDenied by remember { mutableStateOf(false) }
     var selectedStation by remember { mutableStateOf<FuelStation?>(null) }
+    var nearbyJob by remember { mutableStateOf<Job?>(null) }
+    var nearbyRequestSeq by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(loading) {
         onLoadingChange(loading)
@@ -160,21 +164,31 @@ fun StationsScreen(
     }
 
     fun loadNearby(lat: Double, lng: Double, rad: Int, bypassCache: Boolean = false, notifyCache: Boolean = false) {
+        val requestProvider = activeProvider
+        val seq = ++nearbyRequestSeq
+        nearbyJob?.cancel()
         loading = true
         errorMsg = ""
-        scope.launch {
+        nearbyJob = scope.launch {
             try {
-                val res = st.fetchNearbyStations(lat, lng, rad, bypassCache = bypassCache, provider = activeProvider)
+                val res = st.fetchNearbyStations(lat, lng, rad, bypassCache = bypassCache, provider = requestProvider)
+                if (seq != nearbyRequestSeq || requestProvider != activeProvider) return@launch
                 nearby = res.data
                 nearbyUpdatedAt = res.updatedAt
                 if (res.fromCache && notifyCache) {
                     Toast.makeText(ctx, "Nächster Abruf in ${cacheWaitText(res.updatedAt)}", Toast.LENGTH_SHORT).show()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                errorMsg = e.message ?: "Fehler beim Laden"
+                if (seq == nearbyRequestSeq) {
+                    errorMsg = e.message ?: "Fehler beim Laden"
+                }
             } finally {
-                loading = false
-                onRefreshDone()
+                if (seq == nearbyRequestSeq) {
+                    loading = false
+                    onRefreshDone()
+                }
             }
         }
     }
@@ -265,6 +279,10 @@ fun StationsScreen(
     }
 
     LaunchedEffect(activeProvider) {
+        nearbyRequestSeq++
+        nearbyJob?.cancel()
+        nearbyJob = null
+        loading = false
         nearby = emptyList()
         nearbyUpdatedAt = 0L
         val currentCoords = coords
@@ -284,9 +302,10 @@ fun StationsScreen(
         }
     }
 
-    val displayedNearby = remember(nearby, sortByPrice, preferredKey, isChargingMode) {
+    val displayedNearby = remember(nearby, activeProvider, sortByPrice, preferredKey, isChargingMode) {
+        val matching = nearby.filter { it.provider == activeProvider }
         if (isChargingMode && sortByPrice) {
-            nearby.sortedWith(
+            matching.sortedWith(
                 compareBy<FuelStation>(
                     { !it.isOpen },
                     { -(it.maxPowerKw ?: -1.0) },
@@ -294,7 +313,7 @@ fun StationsScreen(
                 )
             )
         } else if (sortByPrice && preferredKey != null) {
-            nearby.sortedWith(
+            matching.sortedWith(
                 compareBy<FuelStation>(
                     { !it.isOpen },
                     { it.priceFor(preferredKey) ?: Double.MAX_VALUE },
@@ -302,7 +321,7 @@ fun StationsScreen(
                 )
             )
         } else {
-            nearby.sortedBy { it.distKm ?: Double.MAX_VALUE }
+            matching.sortedBy { it.distKm ?: Double.MAX_VALUE }
         }
     }
 
