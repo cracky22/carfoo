@@ -256,8 +256,10 @@ fun StationsScreen(
         }
     }
 
+    var lastRefreshTrigger by remember { mutableIntStateOf(refreshTrigger) }
     LaunchedEffect(refreshTrigger) {
-        if (refreshTrigger > 0) {
+        if (refreshTrigger != lastRefreshTrigger) {
+            lastRefreshTrigger = refreshTrigger
             triggerRefresh(notifyCache = true)
         }
     }
