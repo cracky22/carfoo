@@ -173,13 +173,17 @@ fun App(st: Store, splashActive: Boolean = false) {
     val view = LocalView.current
     val ctx = LocalContext.current
     var refreshing by remember { mutableStateOf(false) }
+    var stationsLoading by remember { mutableStateOf(false) }
+    var stationsPullRefreshing by remember { mutableStateOf(false) }
+    var stationsRefreshTrigger by remember { mutableIntStateOf(0) }
     var showSyncBar by remember { mutableStateOf(false) }
     var syncBarSince by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(st.syncing) {
-        if (st.syncing) {
+    LaunchedEffect(st.syncing, stationsLoading) {
+        if (st.syncing || stationsLoading) {
             syncBarSince = System.currentTimeMillis()
             showSyncBar = true
         } else {
+            stationsPullRefreshing = false
             val left = 600 - (System.currentTimeMillis() - syncBarSince)
             if (left > 0) delay(left)
             showSyncBar = false
@@ -289,9 +293,12 @@ fun App(st: Store, splashActive: Boolean = false) {
         }
     ) { pad ->
         Box(Modifier.padding(pad)) {
-            PullToRefreshBox(refreshing, {
+            PullToRefreshBox(if (tab == AppTab.STATIONS) stationsPullRefreshing else refreshing, {
                 view.hap()
-                if (st.canSync()) {
+                if (tab == AppTab.STATIONS) {
+                    stationsPullRefreshing = true
+                    stationsRefreshTrigger++
+                } else if (st.canSync()) {
                     refreshing = true
                     scope.launch {
                         val ok = st.syncNow()
@@ -317,7 +324,13 @@ fun App(st: Store, splashActive: Boolean = false) {
                         when (t) {
                             AppTab.CARS -> CarsScreen(st) { reminderCar = it }
                             AppTab.SETTINGS -> SettingsScreen(st, car) { y -> reviewYear = y }
-                            AppTab.STATIONS -> StationsScreen(st, car)
+                            AppTab.STATIONS -> StationsScreen(
+                                st = st,
+                                car = car,
+                                refreshTrigger = stationsRefreshTrigger,
+                                onLoadingChange = { stationsLoading = it },
+                                onRefreshDone = { stationsPullRefreshing = false }
+                            )
                             AppTab.TIMELINE -> if (car == null) {
                                 Box(Modifier.fillMaxSize(), Alignment.Center) { Text("noch kein Auto da ¬_¬") }
                             } else {
