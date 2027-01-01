@@ -68,11 +68,15 @@ class Store(ctx: Context) {
     var calVersion by mutableIntStateOf(0)
     var prefsVersion by mutableIntStateOf(0)
 
+    private data class NearbyCacheEntry(
+        val key: String,
+        val updatedAt: Long,
+        val list: List<FuelStation>
+    )
+
     private val fuelClient = TankerkoenigClient(apiKey = { fuelApiKey })
     private val ocmClient = OpenChargeMapClient(apiKey = { ocmApiKey })
-    private var nearbyCacheKey: String = ""
-    private var nearbyCacheAt: Long = 0L
-    private var nearbyCacheList: List<FuelStation> = emptyList()
+    private val nearbyCacheByProvider = mutableMapOf<String, NearbyCacheEntry>()
     private var favoritesLastFetchAt: Long = 0L
     private var ocmFavoritesLastFetchAt: Long = 0L
     private val detailCache = mutableMapOf<String, FuelStation>()
@@ -471,8 +475,9 @@ class Store(ctx: Context) {
     ): FuelFetchResult<List<FuelStation>> = withContext(Dispatchers.IO) {
         val key = nearbyKey(provider, lat, lng, radiusKm)
         val now = System.currentTimeMillis()
-        if (!bypassCache && nearbyCacheList.isNotEmpty() && nearbyCacheKey == key && (now - nearbyCacheAt) < fuelCacheMs()) {
-            return@withContext FuelFetchResult(nearbyCacheList, true, nearbyCacheAt)
+        val cached = nearbyCacheByProvider[provider]
+        if (!bypassCache && cached != null && cached.list.isNotEmpty() && cached.key == key && (now - cached.updatedAt) < fuelCacheMs()) {
+            return@withContext FuelFetchResult(cached.list, true, cached.updatedAt)
         }
         val list = if (provider == PROVIDER_OPENCHARGEMAP) {
             ocmClient.fetchNearby(lat, lng, radiusKm)
@@ -480,9 +485,7 @@ class Store(ctx: Context) {
             fuelClient.fetchNearby(lat, lng, radiusKm, sortByDist = true)
         }
         val ts = System.currentTimeMillis()
-        nearbyCacheKey = key
-        nearbyCacheAt = ts
-        nearbyCacheList = list
+        nearbyCacheByProvider[provider] = NearbyCacheEntry(key, ts, list)
         withContext(Dispatchers.Main) {
             list.forEach { applyStationUpdate(it) }
             saveStationsData()
@@ -626,11 +629,35 @@ class Store(ctx: Context) {
                 favoriteStations.add(decodeStation(favs.getJSONObject(i)))
             }
             favoritesLastFetchAt = root.optLong("favoritesLastFetchAt", 0L)
-            nearbyCacheKey = root.optString("nearbyCacheKey", "")
-            nearbyCacheAt = root.optLong("nearbyCacheAt", 0L)
-            val cachedNearby = root.optJSONArray("nearbyCache") ?: JSONArray()
-            if (cachedNearby.length() > 0) {
-                nearbyCacheList = List(cachedNearby.length()) { i -> decodeStation(cachedNearby.getJSONObject(i)) }
+            ocmFavoritesLastFetchAt = root.optLong("ocmFavoritesLastFetchAt", 0L)
+            val nearbyByProvider = root.optJSONObject("nearbyCacheByProvider")
+            if (nearbyByProvider != null) {
+                val pKeys = nearbyByProvider.keys()
+                while (pKeys.hasNext()) {
+                    val p = pKeys.next()
+                    val o = nearbyByProvider.optJSONObject(p) ?: continue
+                    val arr = o.optJSONArray("list") ?: continue
+                    val list = List(arr.length()) { i -> decodeStation(arr.getJSONObject(i)) }
+                    if (list.isNotEmpty()) {
+                        nearbyCacheByProvider[p] = NearbyCacheEntry(
+                            key = o.optString("key", ""),
+                            updatedAt = o.optLong("updatedAt", 0L),
+                            list = list
+                        )
+                    }
+                }
+            } else {
+                val legacyKey = root.optString("nearbyCacheKey", "")
+                val legacyAt = root.optLong("nearbyCacheAt", 0L)
+                val cachedNearby = root.optJSONArray("nearbyCache") ?: JSONArray()
+                if (legacyKey.isNotEmpty() && cachedNearby.length() > 0) {
+                    val legacyProvider = legacyKey.substringBefore("|", PROVIDER_TANKERKOENIG)
+                    nearbyCacheByProvider[legacyProvider] = NearbyCacheEntry(
+                        key = legacyKey,
+                        updatedAt = legacyAt,
+                        list = List(cachedNearby.length()) { i -> decodeStation(cachedNearby.getJSONObject(i)) }
+                    )
+                }
             }
             val hist = root.optJSONObject("history") ?: JSONObject()
             val keys = hist.keys()
@@ -657,16 +684,25 @@ class Store(ctx: Context) {
         runCatching {
             val favs = JSONArray()
             favoriteStations.forEach { favs.put(encodeStation(it)) }
-            val cachedNearby = JSONArray()
-            nearbyCacheList.forEach { cachedNearby.put(encodeStation(it)) }
+            val nearbyByProvider = JSONObject()
+            nearbyCacheByProvider.forEach { (p, entry) ->
+                val arr = JSONArray()
+                entry.list.forEach { arr.put(encodeStation(it)) }
+                nearbyByProvider.put(
+                    p,
+                    JSONObject()
+                        .put("key", entry.key)
+                        .put("updatedAt", entry.updatedAt)
+                        .put("list", arr)
+                )
+            }
             val hist = trimHistoryToLimit()
             stationsFile.writeText(
                 JSONObject()
                     .put("favorites", favs)
                     .put("favoritesLastFetchAt", favoritesLastFetchAt)
-                    .put("nearbyCacheKey", nearbyCacheKey)
-                    .put("nearbyCacheAt", nearbyCacheAt)
-                    .put("nearbyCache", cachedNearby)
+                    .put("ocmFavoritesLastFetchAt", ocmFavoritesLastFetchAt)
+                    .put("nearbyCacheByProvider", nearbyByProvider)
                     .put("history", hist)
                     .toString()
             )
