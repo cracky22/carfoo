@@ -134,18 +134,19 @@ struct StationsView: View {
                 if !showFavorites {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            Button(isChargingMode ? "Leistung" : "Preis") { sortByPrice = true }
-                                .buttonStyle(sortByPrice ? .borderedProminent : .bordered)
-                            Button("Entfernung") { sortByPrice = false }
-                                .buttonStyle(!sortByPrice ? .borderedProminent : .bordered)
+                            filterChipButton(isChargingMode ? "Leistung" : "Preis", selected: sortByPrice) {
+                                sortByPrice = true
+                            }
+                            filterChipButton("Entfernung", selected: !sortByPrice) {
+                                sortByPrice = false
+                            }
                             ForEach([2, 5, 10, 15, 25], id: \.self) { r in
-                                Button("\(r) km") {
+                                filterChipButton("\(r) km", selected: radiusKm == r) {
                                     radiusKm = r
                                     if let c = coords {
                                         Task { await loadNearby(lat: c.0, lng: c.1) }
                                     }
                                 }
-                                .buttonStyle(radiusKm == r ? .borderedProminent : .bordered)
                             }
                         }
                     }
@@ -234,6 +235,18 @@ struct StationsView: View {
         }
         .sheet(item: $selectedStation) { station in
             StationDetailSheetView(station: station, car: car)
+        }
+    }
+
+    private func filterChipButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Group {
+            if selected {
+                Button(title, action: action)
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(title, action: action)
+                    .buttonStyle(.bordered)
+            }
         }
     }
 

@@ -66,7 +66,12 @@ final class OpenChargeMapClient {
         if let conns = o["Connections"] as? [[String: Any]] {
             for c in conns {
                 let typeTitle = nonEmpty((c["ConnectionType"] as? [String: Any])?["Title"]) ?? "Stecker"
-                let kw = (c["PowerKW"] as? NSNumber)?.doubleValue.flatMap { ($0.isFinite && $0 > 0) ? $0 : nil }
+                let kw: Double?
+                if let num = c["PowerKW"] as? NSNumber, num.doubleValue.isFinite, num.doubleValue > 0 {
+                    kw = num.doubleValue
+                } else {
+                    kw = nil
+                }
                 if let kw, (maxPower == nil || kw > maxPower!) {
                     maxPower = kw
                 }

@@ -150,14 +150,14 @@ struct StatsView: View {
             default: return s.kms
             }
         }()
-        let chartUnit: String
-        let chartTitle: String
-        switch metric {
-        case "cons": chartUnit = consUnit(car); chartTitle = "Verbrauch"
-        case "ppl": chartUnit = priceUnit(car); chartTitle = priceLabel(car)
-        case "cost": chartUnit = "€"; chartTitle = "Kosten pro Monat"
-        default: chartUnit = "km"; chartTitle = "Kilometerstand"
-        }
+        let (chartUnit, chartTitle): (String, String) = {
+            switch metric {
+            case "cons": return (consUnit(car), "Verbrauch")
+            case "ppl": return (priceUnit(car), priceLabel(car))
+            case "cost": return ("€", "Kosten pro Monat")
+            default: return ("km", "Kilometerstand")
+            }
+        }()
 
         let fmt: (Double?, String, Int) -> String = { v, u, d in
             v.map { "\(f($0, d)) \(u)" } ?? "-"

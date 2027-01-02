@@ -86,7 +86,12 @@ struct RemindersSheetView: View {
                             Toggle(isOn: Binding(
                                 get: { r.enabled },
                                 set: { enabled in
-                                    let next = car.reminders.map { $0.id == r.id ? { var c = $0; c.enabled = enabled; return c }() : $0 }
+                                    let next: [Reminder] = car.reminders.map { item in
+                                        guard item.id == r.id else { return item }
+                                        var copy = item
+                                        copy.enabled = enabled
+                                        return copy
+                                    }
                                     saveReminders(next)
                                 }
                             )) {
