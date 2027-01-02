@@ -243,7 +243,7 @@ jobs:
         working-directory: android/carfoo
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleFullDebug --no-daemon
 
       - name: Decode signing keystore
         id: signing
@@ -270,7 +270,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.SIGNING_KEY_ALIAS_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleFullRelease --no-daemon
 
       - name: Remove signing keystore
         if: always()
@@ -281,9 +281,9 @@ jobs:
         id: artifacts
         if: steps.check.outputs.should_release == 'true'
         run: |
-          cp android/carfoo/app/build/outputs/apk/debug/app-debug.apk carfoo.app-debug.apk
-          if [ -f android/carfoo/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/carfoo/app/build/outputs/apk/release/app-release.apk carfoo.app-signed.apk
+          cp android/carfoo/app/build/outputs/apk/full/debug/app-full-debug.apk carfoo.app-debug.apk
+          if [ -f android/carfoo/app/build/outputs/apk/full/release/app-full-release.apk ]; then
+            cp android/carfoo/app/build/outputs/apk/full/release/app-full-release.apk carfoo.app-signed.apk
             echo "has_signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_signed=false" >> "$GITHUB_OUTPUT"

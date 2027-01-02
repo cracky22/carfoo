@@ -1,0 +1,26 @@
+Categories:
+  - Navigation
+  - Money
+License: Apache-2.0
+AuthorName: cracky22
+SourceCode: https://github.com/cracky22/carfoo
+IssueTracker: https://github.com/cracky22/carfoo/issues
+Changelog: https://github.com/cracky22/carfoo/releases
+
+AutoName: carfoo
+
+RepoType: git
+Repo: https://github.com/cracky22/carfoo.git
+
+Builds:
+  - versionName: 1.3.0
+    versionCode: 18
+    commit: 1.3.0
+    subdir: android/carfoo/app
+    gradle:
+      - foss
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^[0-9]+\.[0-9]+\.[0-9]+$
+CurrentVersion: 1.3.0
+CurrentVersionCode: 18

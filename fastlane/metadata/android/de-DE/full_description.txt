@@ -1,0 +1,12 @@
+carfoo ist eine Android App (FOSS) zum Erfassen von Tankvorgängen, E-Auto-Ladestopps, Ausgaben, Kilometerständen und Reichweite.
+
+Funktionen:
+* Tankvorgänge erfassen (Liter, Gesamtpreis, Preis pro Liter, E5/E10-Kompatibilität) sowie E-Auto-Ladevorgänge inkl. SoC.
+* Kilometerstände und sonstige Fahrzeugausgaben dokumentieren.
+* Mehrere Fahrzeuge verwalten inkl. Einrichtungsassistent beim ersten Start.
+* Tankstellen in der Nähe finden und Spritpreise über APIs verfolgen.
+* E-Auto-Ladestationen suchen.
+* Jahresrückblick und übersichtliche Statistiken.
+* Import, Export und Verwaltung lokaler Einstellungen.
+* Optionale Synchronisation mit einem selbst gehosteten Backend.
+* Erinnerungen per Benachrichtigung sowie integriertes Feedback-/Bugreport-Formular.

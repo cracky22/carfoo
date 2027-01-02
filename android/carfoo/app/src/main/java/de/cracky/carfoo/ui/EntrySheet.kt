@@ -59,27 +59,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 import kotlin.math.roundToInt
 
 private val ENTRY_TYPE_IDS = listOf("fuel", "reading", "expense")
-
-fun ocr(ctx: Context, u: Uri, cb: (String) -> Unit) {
-    TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        .process(InputImage.fromFilePath(ctx, u))
-        .addOnSuccessListener { t ->
-            Regex("\\d[\\d .,]{2,}\\d")
-                .findAll(t.text)
-                .map { it.value.filter(Char::isDigit) }
-                .filter { it.length in 3..7 }
-                .maxByOrNull { it.length }
-                ?.let(cb)
-        }
-}
 
 private fun resolveFuelInput(liters: Double?, total: Double?, pricePerLiter: Double?): Pair<Double, Double>? = when {
     liters != null && total != null -> liters to total
@@ -228,13 +212,21 @@ fun EntrySheet(st: Store, car: Car, scope: CoroutineScope, edit: Entry?, close: 
                     }
                 }
             }
-            Field(km, "Kilometerstand", false, {
-                IconButton({
-                    val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fp", File(ctx.cacheDir, "ocr.jpg"))
-                    uri = u
-                    cam.launch(u)
-                }) { Icon(Icons.Default.CameraAlt, "Scannen") }
-            }, last = type == 1) { km = it }
+            Field(
+                km,
+                "Kilometerstand",
+                false,
+                if (BuildConfig.OCR_ENABLED) {
+                    {
+                        IconButton({
+                            val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fp", File(ctx.cacheDir, "ocr.jpg"))
+                            uri = u
+                            cam.launch(u)
+                        }) { Icon(Icons.Default.CameraAlt, "Scannen") }
+                    }
+                } else null,
+                last = type == 1
+            ) { km = it }
             OutlinedButton({ view.hap(); pickDate = true }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Default.CalendarMonth, null)
                 Spacer(Modifier.width(8.dp))

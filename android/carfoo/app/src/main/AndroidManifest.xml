@@ -5,8 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <queries><intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent></queries>
-    <application android:label="carfoo" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:usesCleartextTraffic="true"
-        android:theme="@style/Theme.Carfoo">
+    <application android:label="carfoo" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.Carfoo">
         <activity
             android:name=".MainActivity"
             android:exported="true"

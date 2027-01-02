@@ -1,0 +1,5 @@
+- Fixierte Header und Schließen-Button sowie NestedScrollConnection gegen ungewolltes Schließen hinzugefügt
+- Fehler behoben, bei dem onRefreshDone ohne Favoriten-Tankstellen nicht aufgerufen wurde
+- Verbleibende Wartezeit wird nur noch bei manuellem Pull-to-Refresh angezeigt
+- Ruckelige ExpandLess-Animation behoben
+- Haptisches Feedback bei der Fahrzeugauswahl im Dropdown hinzugefügt
