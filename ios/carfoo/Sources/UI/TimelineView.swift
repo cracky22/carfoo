@@ -48,9 +48,13 @@ struct TimelineViewScreen: View {
         let list = Array(chrono(allEntries.filter { $0.carId == car.id && !$0.del }).reversed())
         let cm = consMap(list)
         let km = curKm(car, allEntries)
-        let dueRems = car.reminders.filter(\.enabled)
-            .map { evalReminder($0, currentKm: km) }
-            .filter { $0.urgency == .overdue || $0.urgency == .dueSoon }
+        let enabledRems: [Reminder] = car.reminders.filter { $0.enabled }
+        let evalRems: [ReminderStatus] = enabledRems.map { r in
+            evalReminder(r, currentKm: km)
+        }
+        let dueRems: [ReminderStatus] = evalRems.filter { st in
+            st.urgency == .overdue || st.urgency == .dueSoon
+        }
         let autoReview = st.activeReviewYear(car: car, allEntries: allEntries)
             .flatMap { calcYearReview(car, allEntries, year: $0) }
 

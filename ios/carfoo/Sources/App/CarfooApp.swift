@@ -181,10 +181,11 @@ struct RootView: View {
 
     private var topBar: some View {
         let km = car.map { curKm($0, st.entries) } ?? 0
-        let alertCount = car?.reminders.filter(\.enabled).filter {
-            let u = evalReminder($0, currentKm: km).urgency
+        let enabledRems: [Reminder] = car?.reminders.filter { $0.enabled } ?? []
+        let alertCount: Int = enabledRems.filter { rem in
+            let u = evalReminder(rem, currentKm: km).urgency
             return u == .overdue || u == .dueSoon
-        }.count ?? 0
+        }.count
 
         return HStack {
             Menu {
