@@ -1,0 +1,5 @@
+- Added fixed headers and close button with NestedScrollConnection to prevent unwanted closing
+- Fixed missing onRefreshDone callback when no favorite stations are found
+- Fixed remaining waitTime display to show only on manual pull-to-refresh
+- Fixed laggy ExpandLess animation
+- Added haptic feedback on car selection in dropdown menu

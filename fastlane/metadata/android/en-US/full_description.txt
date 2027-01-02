@@ -1,0 +1,13 @@
+carfoo is an open-source (FOSS) Android app for tracking car fuel, EV charging, expenses, odometer readings, and range.
+
+Features:
+* Track fuel fill-ups (liters, total cost, price per liter, E5/E10 compatibility) and EV charging sessions (including State of Charge / SoC).
+* Log odometer readings and other vehicle expenses.
+* Manage multiple vehicles with a first-run onboarding wizard.
+* Find nearby gas stations and track fuel prices via Tankerkoenig API (bring your own API key).
+* Find nearby EV charging stations via OpenChargeMap (OCM).
+* Pull-to-refresh with local caching per provider.
+* Year-in-review overview and statistics.
+* Export, import, and inspect local preferences.
+* Optional self-hosted backend sync.
+* Reminders via local notifications and built-in feedback/bug report submission.
